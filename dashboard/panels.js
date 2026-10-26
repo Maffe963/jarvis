@@ -1,10 +1,15 @@
 // The side panel's views besides the activity feed: what's being worked on, Claude Code sessions, Claude usage,
 // projects, the PC, and what Jarvis remembers. Loaded after the main script; uses its TOKEN, T, PLAIN, agents,
-// esc() and openDrawer(). Each view is fetched from /insights when shown, and refreshed while it stays open.
+// esc() and openDrawer(). Four tabs; each shows one or more parts, and each part is fetched from /insights when
+// shown and refreshed at its own pace while it stays open.
 (() => {
-  const VIEWS = [["feed", "Feed"], ["tasks", "Tasks"], ["sessions", "Sessions"], ["usage", "Usage"],
-                 ["projects", "Projects"], ["system", "PC"], ["memory", "Memory"], ["changes", "Changes"]];
+  const VIEWS = [["feed", "Now"], ["agents", "Agents"], ["usage", "Usage"], ["system", "System"]];
+  const PARTS = { agents: ["tasks", "projects", "sessions"], usage: ["usage"], system: ["system", "memory", "changes"] };
+  const TITLES = { tasks: "Tasks", projects: "Projects", sessions: "Claude Code sessions", system: "PC", memory: "Memory",
+                   changes: "Changes" };
+  const OLD = { tasks: "agents", sessions: "agents", projects: "agents", memory: "system", changes: "system" };  // saved views from before
   const REFRESH = { tasks: 5000, sessions: 8000, usage: 30000, projects: 30000, system: 3000, memory: 20000, changes: 60000 };
+  const cache = {};   // part -> { data, at }: a part is refetched only when its own refresh time is up
   const aside = document.querySelector("aside"), nav = document.getElementById("views"), panel = document.getElementById("panel");
   let view = "feed", timer = null, wide = false;
   const opened = new Set();   // <details> left open, kept open across refreshes
@@ -238,24 +243,35 @@
   async function load() {
     clearTimeout(timer);
     if (view === "feed") return;
-    const shown = view;
-    try {
-      const data = await get(shown);
+    const shown = view, parts = PARTS[shown], now = Date.now();
+    const paint = () => {   // what's arrived so far; a slow part (Sessions scans every process) doesn't hold up the rest
       if (shown !== view) return;
-      if (data && data.error && !Array.isArray(data)) panel.innerHTML = `<div class="err">Couldn't load this: ${esc(data.error)}</div>`;
-      else {
-        const top = panel.scrollTop;
-        panel.innerHTML = `<div class="ptools">${TOKEN ? "" : '<form method="post" action="/logout"><button class="grow">Sign out</button></form>'}` +
-          `<button class="grow" data-grow="1">${wide ? "⇥ narrower" : "⇤ wider"}</button></div>` + RENDER[shown](data);
-        panel.scrollTop = top;
-      }
+      const html = parts.map(p => {
+        const data = cache[p] && cache[p].data, title = parts.length > 1 ? `<div class="part-title">${esc(TITLES[p])}</div>` : "";
+        const body = !cache[p] ? none("Loading…") : data && data.error && !Array.isArray(data)
+          ? `<div class="err">Couldn't load this: ${esc(data.error)}</div>` : RENDER[p](data);
+        return `<section>${title}${body}</section>`;
+      }).join("");
+      const top = panel.scrollTop;
+      panel.innerHTML = `<div class="ptools">${TOKEN ? "" : '<form method="post" action="/logout"><button class="grow">Sign out</button></form>'}` +
+        `<button class="grow" data-grow="1">${wide ? "⇥ narrower" : "⇤ wider"}</button></div>` + html;
+      panel.scrollTop = top;
+    };
+    try {
+      await Promise.all(parts.filter(p => !cache[p] || now - cache[p].at >= REFRESH[p]).map(async p => {
+        const data = await get(p);
+        cache[p] = { data, at: Date.now() };
+        paint();
+      }));
+      paint();
     } catch (e) {
       if (shown === view) panel.innerHTML = `<div class="err">Couldn't reach Jarvis (${esc(e.message)}). Retrying…</div>`;
     }
-    if (shown === view && !document.hidden) timer = setTimeout(load, REFRESH[shown]);
+    if (shown === view && !document.hidden) timer = setTimeout(load, Math.min(...parts.map(p => REFRESH[p])));
   }
   function show(next) {
-    view = next;
+    view = OLD[next] || next;
+    if (view !== "feed") for (const p of PARTS[view]) delete cache[p];   // opening a tab always shows fresh data
     try { localStorage.setItem("jarvis-view", view); } catch (e) {}
     aside.classList.toggle("panel", view !== "feed");
     aside.classList.toggle("big", wide && view !== "feed");
@@ -278,9 +294,9 @@
     if (key) ev.target.open ? opened.add(key) : opened.delete(key);
   }, true);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
-  document.addEventListener("keydown", ev => {   // shift + 1-7 picks a view
+  document.addEventListener("keydown", ev => {   // shift + 1-4 picks a view
     if (ev.target.tagName === "INPUT" || !ev.shiftKey) return;
-    const i = "!@#$%^&".indexOf(ev.key);
+    const i = "!@#$".indexOf(ev.key);
     if (i >= 0 && VIEWS[i]) { ev.preventDefault(); show(VIEWS[i][0]); }
   });
 
@@ -304,6 +320,7 @@
   }
 
   try { wide = localStorage.getItem("jarvis-panel-wide") === "1"; view = localStorage.getItem("jarvis-view") || "feed"; } catch (e) {}
+  view = OLD[view] || view;   // a tab saved before the tabs were merged
   if (!VIEWS.some(([k]) => k === view)) view = "feed";
   show(view);
   updateChip();

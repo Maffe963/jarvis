@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-10-26",
+      "title": "Four dashboard tabs instead of eight",
+      "detail": "The side panel now has Now (the live feed), Agents (tasks, projects and Claude Code sessions), Usage, and System (the PC, memory and changes). Each part has a clear heading, shows up as soon as it's ready instead of waiting for the slowest one, and refreshes at its own pace. Shift+1 to 4 picks a tab."
+    },
+    {
+      "date": "2026-10-26",
       "title": "A clearer Tasks tab on the dashboard",
       "detail": "The Tasks tab used to say \"0 agents working\" and then list all eight specialists as \"8 active\", each with its whole instructions and a \"190h\" timer. Now \"Working on now\" shows only agents that are actually doing something, the specialists who are waiting are one row of names you can click to talk to, and \"Coming up\" shows each agent's next job in a few words with how many more follow in the next 24 hours."
     },
