@@ -129,13 +129,46 @@ def wait_until_quiet() -> None:
 
 
 def _render(text: str) -> tuple[np.ndarray, int]:
-    if _elevenlabs_enabled():
+    global eleven_problem
+    if _elevenlabs_enabled() and time.time() >= _eleven_down_until:
         try:
-            return _render_elevenlabs(text)
+            audio, rate = _render_elevenlabs(text)
+            if eleven_problem:
+                print(f"[tts] ElevenLabs is working again ({eleven_problem} cleared)")
+                eleven_problem = ""
+            return audio, rate
         except Exception as e:
-            print(f"[tts] ElevenLabs failed ({e}); falling back to local voice")
+            _eleven_failed(e)
     with _local_lock:
         return _render_local(text)
+
+
+# Out of credits used to mean a failed ElevenLabs call (and a long error in the log) before every sentence, all
+# falling back to the Windows voice. Now: one short log line, one heads-up, and ElevenLabs skipped for 15 minutes.
+ELEVEN_RETRY_S = 15 * 60
+eleven_problem = ""  # why ElevenLabs isn't being used right now ("" = it's fine)
+_eleven_down_until = 0.0
+
+
+def _eleven_failed(error: Exception) -> None:
+    global eleven_problem, _eleven_down_until
+    text = str(getattr(error, "body", "") or error)
+    detail = re.search(r"'message': '([^']+)'", text)
+    if "quota_exceeded" in text or "exceeds your quota" in text:
+        first = eleven_problem != "out of credits"
+        eleven_problem, _eleven_down_until = "out of credits", time.time() + ELEVEN_RETRY_S
+        print(f"[tts] ElevenLabs is out of credits: Windows voice for now, trying again in {ELEVEN_RETRY_S // 60} min")
+        if first:
+            threading.Thread(target=_heads_up, daemon=True).start()  # not from this thread: it's mid-speech
+        return
+    print(f"[tts] ElevenLabs failed ({(detail.group(1) if detail else text)[:180]}); Windows voice for this one")
+
+
+def _heads_up() -> None:
+    from tools import system
+
+    system.announce("Heads up, sir: I've run out of ElevenLabs credits, so it's the Windows voice until they're "
+                    "topped up or the month resets.")
 
 
 ENVELOPE_STEP_S = 0.02
