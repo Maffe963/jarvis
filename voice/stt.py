@@ -6,7 +6,7 @@ from collections import deque
 import numpy as np
 from faster_whisper import WhisperModel
 
-from voice import mic, tts
+from voice import mic, tts, turn
 from voice.mic import BLOCK, SAMPLE_RATE
 
 SPEECH_START_BLOCKS = 3  # 240 ms of sound before it counts as speech
@@ -66,6 +66,13 @@ def record_until_silence(
     max_blocks = int(max_record_s * blocks_per_s)
     max_idle_blocks = int(no_speech_timeout_s * blocks_per_s)
     pre_roll: deque[np.ndarray] = deque(maxlen=PRE_ROLL_BLOCKS)
+    # At a pause of JARVIS_TURN_CHECK_S, Smart Turn (voice/turn.py) judges from the sound whether they've finished:
+    # finished ends the recording there, mid-thought stretches the pause to JARVIS_UNFINISHED_PAUSE_S.
+    use_turn = turn.enabled()
+    turn_check_blocks = max(1, int(float(os.environ.get("JARVIS_TURN_CHECK_S", "0.6")) * blocks_per_s))
+    unfinished_blocks = int(float(os.environ.get("JARVIS_UNFINISHED_PAUSE_S", "2.0")) * blocks_per_s)
+    limit = max_silence_blocks  # pause that ends the recording; longer once Smart Turn hears a mid-thought pause
+    ended_by = "pause"
 
     frames: list[np.ndarray] = list(already_heard or [])
     loud_run = 0
@@ -87,11 +94,21 @@ def record_until_silence(
 
         if frames:
             frames.append(block)
-            silence_blocks = 0 if loud else silence_blocks + 1
-            if silence_blocks > max_silence_blocks:
+            if loud:
+                silence_blocks, limit = 0, max_silence_blocks
+            else:
+                silence_blocks += 1
+            if silence_blocks > limit:
                 break
-            if early is not None and silence_blocks == early_blocks < max_silence_blocks:
+            if early is not None and silence_blocks == early_blocks < limit:
                 early(np.concatenate(frames))
+            if use_turn and silence_blocks == turn_check_blocks < limit:
+                verdict = turn.finished(np.concatenate(frames))
+                if verdict:
+                    ended_by = "smart turn"
+                    break
+                if verdict is False:
+                    limit = max(limit, unfinished_blocks)
             continue
 
         pre_roll.append(block)
@@ -102,7 +119,8 @@ def record_until_silence(
             break
 
     seconds = sum(len(f) for f in frames) / SAMPLE_RATE
-    print(f"[mic] recorded {seconds:.1f}s, loudest {loudest:.3f} (speech threshold {silence_threshold})")
+    print(f"[mic] recorded {seconds:.1f}s, loudest {loudest:.3f} (speech threshold {silence_threshold}), "
+          f"ended by {'time limit' if i >= max_blocks else ended_by}")
     if not frames:
         return np.zeros(0, dtype="float32")
     return np.concatenate(frames)

@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-10-26",
+      "title": "Jarvis waits when you pause mid-thought",
+      "detail": "When you pause, a small model (Smart Turn) listens to how you said the last words. If you sound finished, Jarvis answers a little sooner than before; if you trailed off (\"send an email to, um...\"), he waits up to 2 seconds for the rest instead of cutting you off. JARVIS_SMART_TURN=off goes back to the fixed pause."
+    },
+    {
+      "date": "2026-10-26",
       "title": "Jarvis comes back after a crash",
       "detail": "Cutting Jarvis off mid-sentence could crash him outright (two parts of the speaker code closing the same audio stream at once). The speaker now has its own player, so that can't happen. If Jarvis still crashes for any other reason, he restarts by himself a few seconds later, and after 5 crashes in half an hour he comes back phone-only so you can still reach him. What he was doing at the crash is saved in memory/crash.log. Run startup.py shortcuts (and install, if he starts at sign-in) once to update the shortcuts."
     },

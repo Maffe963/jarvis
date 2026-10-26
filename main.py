@@ -337,7 +337,7 @@ def run_text() -> None:
 def run_voice() -> None:
     import winsound
 
-    from voice import barge_in, mic, select_microphone, speaker, stt, wake_word
+    from voice import barge_in, mic, select_microphone, speaker, stt, turn, wake_word
     from voice.stt import record_until_silence, transcribe
     from voice import tts
     from voice.tts import speak
@@ -439,6 +439,7 @@ def run_voice() -> None:
     wake_word._get_model()
     stt._get_model()
     stt.warm_up()
+    turn.warm_up()  # Smart Turn, the "have they finished talking?" model (voice/turn.py)
     tts.warm_up()
     if speaker.enrolled() and speaker.available():
         speaker.embed(stt.np.zeros(32000, dtype=stt.np.float32))  # load the voice model now, not on first use
