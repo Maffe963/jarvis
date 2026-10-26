@@ -280,6 +280,44 @@
     window.dispatchEvent(new Event("resize"));   // the map's width may have changed
   }
   nav.addEventListener("click", ev => { const b = ev.target.closest("button"); if (b) show(b.dataset.view); });
+
+  // ---------- resizing: drag the panel's left edge; normal and "wider" each keep their own width ----------
+  const main = aside.parentElement, grip = document.getElementById("grip");
+  const widthVar = () => aside.classList.contains("big") ? "--aside-w-big" : "--aside-w";
+  for (const v of ["--aside-w", "--aside-w-big"]) {
+    try { const w = localStorage.getItem("jarvis" + v); if (w) main.style.setProperty(v, w + "px"); } catch (e) {}
+  }
+  let dragging = null;
+  grip.addEventListener("pointerdown", ev => {
+    ev.preventDefault();
+    grip.setPointerCapture(ev.pointerId);
+    dragging = { v: widthVar(), frame: 0 };
+    document.body.classList.add("resizing");
+  });
+  grip.addEventListener("pointermove", ev => {
+    if (!dragging) return;
+    const w = Math.round(Math.max(260, Math.min(window.innerWidth - 320, window.innerWidth - ev.clientX)));
+    main.style.setProperty(dragging.v, w + "px");
+    dragging.w = w;
+    cancelAnimationFrame(dragging.frame);   // the map redraws for its new size once per frame, not per mouse move
+    dragging.frame = requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+  });
+  const stop = () => {
+    if (!dragging) return;
+    try { if (dragging.w) localStorage.setItem("jarvis" + dragging.v, dragging.w); } catch (e) {}
+    dragging = null;
+    document.body.classList.remove("resizing");
+    window.dispatchEvent(new Event("resize"));
+  };
+  grip.addEventListener("pointerup", stop);
+  grip.addEventListener("pointercancel", stop);
+  grip.addEventListener("dblclick", () => {   // back to the default width
+    const v = widthVar();
+    main.style.removeProperty(v);
+    try { localStorage.removeItem("jarvis" + v); } catch (e) {}
+    window.dispatchEvent(new Event("resize"));
+  });
+
   panel.addEventListener("click", ev => {
     if (ev.target.closest("[data-grow]")) {
       wide = !wide;
