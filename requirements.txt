@@ -17,3 +17,4 @@ onnxruntime-genai>=0.10
 onnxruntime>=1.18
 imageio-ffmpeg>=0.5
 yt-dlp[default]>=2026.6.1
+# Optional, for speech recognition on an NVIDIA GPU (~1 GB): nvidia-cublas-cu12, nvidia-cudnn-cu12>=9,<10

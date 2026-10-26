@@ -76,6 +76,22 @@ def _icon_image(muted: bool):
     return img
 
 
+def _state() -> str:
+    """What Jarvis is doing right now, for the orb."""
+    from voice import mic, stt, tts
+
+    main = sys.modules.get("__main__")  # main.py runs as the program itself, so use that copy, not a new import
+    if mic.muted.is_set():
+        return "muted"
+    if tts.speaking.is_set():
+        return "speaking"
+    if stt.listening.is_set():
+        return "listening"
+    if hasattr(main, "busy") and main.busy():
+        return "thinking"
+    return "idle"
+
+
 def _redirect_output() -> None:
     if os.path.exists(LOG_FILE) and os.path.getsize(LOG_FILE) > MAX_LOG_BYTES:
         os.replace(LOG_FILE, LOG_FILE + ".old")
@@ -136,6 +152,9 @@ def run(run_voice) -> None:
     ))
     _icon = icon
     icon.run_detached()
+    import orb  # the floating ring in the corner (JARVIS_ORB=off hides it)
+
+    orb.start(_state)
     try:
         run_voice()
     except Exception:
