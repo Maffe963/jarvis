@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-10-26",
+      "title": "A clearer Tasks tab on the dashboard",
+      "detail": "The Tasks tab used to say \"0 agents working\" and then list all eight specialists as \"8 active\", each with its whole instructions and a \"190h\" timer. Now \"Working on now\" shows only agents that are actually doing something, the specialists who are waiting are one row of names you can click to talk to, and \"Coming up\" shows each agent's next job in a few words with how many more follow in the next 24 hours."
+    },
+    {
+      "date": "2026-10-26",
       "title": "Jarvis remembers everything",
       "detail": "Jarvis used to forget anything older than the last 20 exchanges. Now every conversation (voice, phone, dashboard) and every agent job is kept for good, and Jarvis and the agents can search all of it, plus the team's messages, the agents' notebooks and your saved facts (\"what did the chef suggest last week?\", \"what did I say about the dentist?\"). The conversations are also written as daily notes you can read in Obsidian: point JARVIS_VAULT at your Obsidian vault and Jarvis writes only in its own Jarvis folder there, and can search your own notes too."
     },

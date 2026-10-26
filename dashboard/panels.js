@@ -64,23 +64,38 @@
       let html = `<div class="kpis">${kpi(d.agents.filter(a => ["working", "starting"].includes(a.status)).length, "agents working", color("working"))}` +
         kpi(d.background.length, "background tasks") + kpi(needs, "need you", needs ? "var(--bad)" : "") +
         kpi(d.scheduled.length ? esc(when(next.when).replace(/^today /, "")) : "—", next ? `next: ${next.agent}` : "nothing scheduled") + "</div>";
-      html += h3("Working on now", `${d.agents.length} active`);
+      // Only agents actually doing something. An always-on specialist's "task" is its whole job description and
+      // its start time is when the team service first made it, so it shows its role and steps instead.
+      html += h3("Working on now", d.agents.length ? `${d.agents.length}` : "");
       html += d.agents.length ? d.agents.map(a => `<div class="card click" data-agent="${esc(a.id)}" style="--c:${color(a.status)}">
-          <div class="top"><span class="dotc ${["working", "starting", "needs you"].includes(a.status) ? "live" : ""}"></span><b>${esc(a.name)}</b>
+          <div class="top"><span class="dotc live"></span><b>${esc(a.name)}</b>
           <span class="tag soft">${esc(KIND[a.kind] || a.kind)}</span><span class="meta">${esc(PLAIN[a.status] || a.status)}</span>
-          <span class="meta" style="margin-left:auto">${a.steps} steps · ${elapsed(a.started)}</span></div>
-          <div class="clamp">${esc(a.task)}</div>
+          <span class="meta" style="margin-left:auto">${a.steps} steps${a.kind === "standing" ? "" : " · " + elapsed(a.started)}</span></div>
+          <div class="clamp">${esc(a.kind === "standing" ? a.role : a.task)}</div>
           ${a.doing ? `<div class="meta clamp">↳ ${esc(a.doing)}</div>` : ""}
           ${a.repo ? `<div class="meta">⎇ ${esc(a.repo)} · ${esc(a.branch)}</div>` : ""}</div>`).join("")
-        : none("No agents are working. Ask Jarvis to put a team on something.");
+        : none("Nobody is working on anything right now.");
+      const standby = d.standby || [];   // missing until the dashboard server restarts onto this version
+      if (standby.length) {
+        html += h3("Standing by", `${standby.length} · click one to talk to it`);
+        html += `<div class="card"><div class="top">${standby.map(a => `<span class="tag click" data-agent="${esc(a.id)}"
+            title="${esc((a.role || "") + (a.kind === "standing" ? "" : " (" + (PLAIN[a.status] || a.status) + ")"))}">${a.kind === "standing" ? "★ " : ""}${esc(a.name)}</span>`).join("")}</div></div>`;
+      }
       if (d.background.length) {
         html += h3("Background tasks");
         html += d.background.map(t => `<div class="card" style="--c:var(--accent)"><div class="top"><span class="dotc live"></span><b>${esc(t.title)}</b>
           <span class="meta" style="margin-left:auto">since ${esc(t.started)} · ${t.steps} steps</span></div><div class="meta clamp">${esc(t.task)}</div></div>`).join("");
       }
-      html += h3("Coming up", "scheduled jobs");
-      html += d.scheduled.length ? `<table>${d.scheduled.map(j => `<tr><td style="white-space:nowrap">${esc(when(j.when))}</td><td><b>${esc(j.agent)}</b>
-          <div class="meta clamp">${esc(j.task)}</div></td></tr>`).join("")}</table>` : none("No scheduled jobs.");
+      // One row per agent: its next job, and how many more follow in the next 24 hours (Ghostwriter checks mail 5 times)
+      const byAgent = [];
+      for (const j of d.scheduled) {
+        const row = byAgent.find(r => r.agent === j.agent);
+        row ? row.more++ : byAgent.push({ ...j, more: 0 });
+      }
+      html += h3("Coming up", "next 24 hours");
+      html += byAgent.length ? `<table>${byAgent.map(j => `<tr><td style="white-space:nowrap">${esc(when(j.when))}</td><td><b>${esc(j.agent)}</b>
+          ${j.more ? `<span class="meta">· then ${j.more} more</span>` : ""}<div class="meta clamp" title="${esc(j.task)}">${esc(j.label || j.task)}</div></td></tr>`).join("")}</table>`
+        : none("Nothing scheduled in the next 24 hours.");
       if (d.reminders.length) html += h3("Reminders") + `<table>${d.reminders.map(r => `<tr><td style="white-space:nowrap">${esc(when(r.due))}</td><td>${esc(r.message)}</td></tr>`).join("")}</table>`;
       const done = [...d.finished.map(a => ({ name: a.name, status: a.status, what: a.task })),
                     ...d.background_done.map(t => ({ name: t.title, status: t.status, what: `background · ${t.finished}` }))];

@@ -70,9 +70,23 @@ def _when(stamp: str) -> float:
 
 # ---------- tasks ----------
 
+BUSY = ("working", "starting", "needs you")
+
+
+def _first_sentence(text: str, limit: int = 70) -> str:
+    """A scheduled job's task in a few words ("Job search.", "Today's menu."): its first sentence, cut short."""
+    first = re.split(r"(?<=[.!?])\s", " ".join(text.split()), maxsplit=1)[0]
+    return first if len(first) <= limit else first[:limit - 1].rsplit(" ", 1)[0] + "…"
+
+
 def tasks(team: dict) -> dict:
     agents = team.get("agents", [])
-    working = [a for a in agents if a.get("status") not in ("done", "stopped", "failed")]
+    live = [a for a in agents if a.get("status") not in ("done", "stopped", "failed")]
+    # Only agents doing something count as "working now"; specialists between jobs and agents waiting for a
+    # message are listed by name only (their instructions are kilobytes long and say nothing about now).
+    working = [a for a in live if a.get("status") in BUSY]
+    standby = [{"id": a["id"], "name": a["name"], "kind": a.get("kind", ""), "status": a.get("status", ""),
+                "role": a.get("role", "")} for a in live if a.get("status") not in BUSY]
     day_ago = time.time() - 86400
     finished = [a for a in agents if a.get("status") in ("done", "stopped", "failed")
                 and _started(a) >= day_ago][-10:]
@@ -82,8 +96,10 @@ def tasks(team: dict) -> dict:
     done = [{k: r.get(k, "") for k in ("title", "status", "started", "finished")} for r in background._load()[-6:]][::-1]
     upcoming = [r for r in reminders._load() if r.get("due", "") >= datetime.now().isoformat(timespec="minutes")]
     upcoming.sort(key=lambda r: r.get("due", ""))
-    return {"agents": working, "finished": finished[::-1], "background": running, "background_done": done,
-            "scheduled": standing.next_runs()[:14], "reminders": upcoming[:10],
+    day_ahead = (datetime.now() + timedelta(days=1)).isoformat(timespec="minutes")
+    scheduled = [{**j, "label": _first_sentence(j["task"])} for j in standing.next_runs() if j["when"] <= day_ahead]
+    return {"agents": working, "standby": standby, "finished": finished[::-1], "background": running,
+            "background_done": done, "scheduled": scheduled, "reminders": upcoming[:10],
             "approvals": len(team.get("approvals", []))}
 
 
