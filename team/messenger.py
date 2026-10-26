@@ -83,7 +83,7 @@ def notify_now(agent: str, text: str, answer: bool = False, urgent: bool = False
     with _lock:
         state = _load()
         recent = [r for r in state["recent"] if now - r["t"] < DUPLICATE_S]
-        repeat = not answer and any(r["agent"] == agent and difflib.SequenceMatcher(None, r["norm"], norm).ratio()
+        repeat = not (answer or urgent) and any(r["agent"] == agent and difflib.SequenceMatcher(None, r["norm"], norm).ratio()
                                     >= SIMILAR for r in recent)
         state["recent"] = (recent + [{"agent": agent, "norm": norm, "t": now}])[-KEEP:]
         if repeat:

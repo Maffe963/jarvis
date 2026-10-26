@@ -55,7 +55,7 @@ def _load() -> dict:
         with open(STATE_FILE, encoding="utf-8") as f:
             return json.load(f)
     except (FileNotFoundError, json.JSONDecodeError):
-        return {"next": 1, "items": []}
+        return {"items": []}
 
 
 def _save(state: dict) -> None:
@@ -93,8 +93,7 @@ def request(question: str, who: str, agent_id: str = "") -> bool | str:
             return f"Still waiting for the user's OK on this (approval {last['id']}). Carry on with anything else."
         if last and last["status"] == "declined" and now - last.get("decided", 0) < DECLINED_S:
             return "The user said no (Skip) to exactly this recently. Don't do it, and don't ask again unless they bring it up."
-        approval_id = f"p{state['next']}"
-        state["next"] += 1
+        approval_id = "p" + uuid.uuid4().hex[:10]  # random: a card from before a lost file can never match a new one
         state["items"].append({"id": approval_id, "key": key, "who": who, "agent_id": agent_id,
                                "question": question[:4000], "status": "waiting", "created": now})
         _save(state)
@@ -103,7 +102,8 @@ def request(question: str, who: str, agent_id: str = "") -> bool | str:
 
 
 def details(approval_id: str) -> str:
-    item = next((i for i in _load()["items"] if i["id"] == approval_id), None)
+    with _lock:  # never read while _save replaces the file (Windows refuses the replace then)
+        item = next((i for i in _load()["items"] if i["id"] == approval_id), None)
     return f"{item['who']} ({item['status']}):\n{item['question']}" if item else "That approval is gone."
 
 

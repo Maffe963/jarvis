@@ -354,7 +354,10 @@ class TeamBot:
             query = update["callback_query"]
             if query["from"]["id"] != self.allowed:
                 return
-            self._call("answerCallbackQuery", callback_query_id=query["id"])
+            try:  # "query is too old" (a tap while the service restarted) mustn't lose the tap itself
+                self._call("answerCallbackQuery", callback_query_id=query["id"])
+            except Exception as e:
+                print(f"[team telegram] couldn't acknowledge a tap: {e}")
             prefix, approval, choice = (query.get("data", "").split(":") + ["", ""])[:3]
             if prefix != "ap":
                 return

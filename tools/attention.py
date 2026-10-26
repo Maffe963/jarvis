@@ -19,7 +19,7 @@ DEDUP_S = 10 * 60
 KEEP_MISSED = 30
 ASKED_FOR = ("reminder", "timer")  # things you set up yourself, said even in quiet hours
 
-_lock = threading.Lock()
+_lock = threading.RLock()  # also held while reading the file: Windows can't replace a file that's open
 _recent: dict[str, float] = {}
 _say = print   # set by setup(): speaks a message aloud
 _phone = None  # set by setup(): sends a message to the phone (or None)
@@ -31,11 +31,12 @@ def setup(say, phone=None) -> None:
 
 
 def _state() -> dict:
-    try:
-        with open(STATE_FILE, encoding="utf-8") as f:
-            return json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
-        return {}
+    with _lock:
+        try:
+            with open(STATE_FILE, encoding="utf-8") as f:
+                return json.load(f)
+        except (FileNotFoundError, json.JSONDecodeError):
+            return {}
 
 
 def _save_state(state: dict) -> None:
@@ -109,7 +110,7 @@ def deliver(text: str, phone: bool = True, kind: str = "") -> str:
         print(f"[held: {'do not disturb' if dnd() else 'quiet hours'}] {text}")
     else:
         _say(text)
-    if _phone is not None and (phone or hold):
+    if _phone is not None and phone:  # phone=False: the team service already messaged the phone
         try:
             _phone(text)
         except Exception as e:

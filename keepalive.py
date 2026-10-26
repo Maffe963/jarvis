@@ -32,7 +32,9 @@ def main() -> None:
     args = sys.argv[1:] or ["--tray"]
     crashes: list[float] = []
     while True:
-        env = dict(os.environ, JARVIS_RESTARTED="1") if crashes else dict(os.environ)
+        env = {k: v for k, v in os.environ.items() if k != "JARVIS_RESTARTED"}
+        if crashes:  # tells tray.py not to treat this start as a click on the on/off switch
+            env["JARVIS_RESTARTED"] = "1"
         code = subprocess.call([sys.executable, os.path.join(ROOT, "main.py"), *args], cwd=ROOT, env=env)
         if code == 0:
             return

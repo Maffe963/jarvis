@@ -138,6 +138,9 @@ def messenger_and_approvals() -> None:
     check("a scheduled report waits for the digest", not messenger.notify_now("Trade Analyst", "Recap: 3 trades today"))
     check("the same report again is left out", not messenger.notify_now("Trade Analyst", "Recap: 5 trades today"))
     check("the digest is one loud message", "Trade Analyst" in messenger.digest() and posted[-1][1] is False)
+    check("urgent things are never dropped as repeats",
+          messenger.notify_now("X", "Delete report_2.txt?", urgent=True)
+          and messenger.notify_now("X", "Delete report_3.txt?", urgent=True))
     os.environ["JARVIS_QUIET_HOURS"] = "00:00-23:59"
     check("quiet hours hold even urgent things", not messenger.notify_now("Job Hunter", "[urgent] closes tonight"))
     os.environ["JARVIS_QUIET_HOURS"] = ""
@@ -154,6 +157,12 @@ def messenger_and_approvals() -> None:
         check("the approved action then goes through, once",
               approvals.request("Send it?", "Ghostwriter", "g1") is True
               and "Parked" in str(approvals.request("Send it?", "Ghostwriter", "g1")))
+        old = seen[-1]["approval"]
+        os.remove(approvals.STATE_FILE)  # lost or unreadable: an old card must not match the next approval
+        approvals.current.key = 'delete_file:{"path": "x"}'
+        approvals.request("Delete it?", "Ghostwriter", "g1")
+        check("an old card can't approve a different action", seen[-1]["approval"] != old
+              and not approvals.decide(old, True))
         approvals.current.key = ""
         ran = []
         registry.TOOL_MAP["_selftest"] = lambda **kw: ran.append(1) or "done"
@@ -222,10 +231,28 @@ def memory() -> None:
     archive.agent_job("Chef", "(Scheduled job) dinners", "Monday: bibimbap.")
     check("an old chat is found", "spring" in search.recall("dentist"))
     check("an agent job is found", "bibimbap" in search.recall("bibimbap"))
-    check("your own vault notes are found", "Curry" in search.recall("thai basil"))
+    from tools import files
+
+    check("a vault outside the folders Jarvis may read isn't searched", "Curry" not in search.recall("thai basil"))
+    real = files.allowed_folders
+    files.allowed_folders = lambda: [TMP]
+    try:
+        check("your own vault notes are found once the folder is allowed", "Curry" in search.recall("thai basil"))
+    finally:
+        files.allowed_folders = real
     check("Jarvis's daily note is written for Obsidian",
           os.path.exists(os.path.join(TMP, "vault", "Jarvis", "Conversations", time.strftime("%Y-%m-%d") + ".md")))
     check("nothing new: the index reads nothing", search.update() == 0)
+    log = search.MESSAGES  # the team service trims messages.jsonl by rewriting it without the oldest lines
+    lines = [json.dumps({"from": "Chef", "to": "Jarvis", "text": f"message {i} " + "x" * 60, "time": i}) for i in range(6)]
+    with open(log, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    search.update()
+    with open(log, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines[3:] + [json.dumps({"from": "Chef", "to": "Jarvis", "text": "kimchi stew " + "y" * 200,
+                                                   "time": 9})]) + "\n")
+    check("a trimmed message log is re-read, nothing lost", "kimchi" in search.recall("kimchi stew"))
+    check("...and nothing doubled", search.recall("message").count("team message") == 3)
 
 
 if __name__ == "__main__":
@@ -235,5 +262,5 @@ if __name__ == "__main__":
                       ("Health check", health), ("Memory", memory)]:
         section(name, run)
     shutil.rmtree(TMP, ignore_errors=True)
-    print(f"\n{'All checks passed.' if not failures else f'{len(failures)} failed: ' + '; '.join(failures)}")
+    print(f"\n{'All checks passed.' if not failures else f'{len(failures)} failed: ' + '; '.join(failures)}", flush=True)
     os._exit(len(failures))

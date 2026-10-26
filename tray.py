@@ -107,12 +107,12 @@ def _redirect_output() -> None:
     faulthandler.enable(_crash_log, all_threads=True)
 
 
-def _shutdown() -> None:
+def _shutdown(code: int = 0) -> None:
     import brain
 
     if brain._session is not None:
         brain._session.close()
-    os._exit(0)  # the voice loop and its threads can't be interrupted politely
+    os._exit(code)  # the voice loop and its threads can't be interrupted politely
 
 
 def _open_dashboard() -> None:
@@ -127,6 +127,8 @@ def _open_dashboard() -> None:
 def run(run_voice) -> None:
     global _icon
     if not claim_single_instance():
+        if os.environ.get("JARVIS_RESTARTED"):
+            return  # keepalive restarting after a crash, but Jarvis was started again meanwhile: leave that one on
         turn_off_running_jarvis()  # the shortcut is an on/off switch
         return
     _redirect_output()
@@ -155,10 +157,12 @@ def run(run_voice) -> None:
     import orb  # the floating ring in the corner (JARVIS_ORB=off hides it)
 
     orb.start(_state)
+    crashed = False
     try:
         run_voice()
     except Exception:
         traceback.print_exc()
+        crashed = True
     finally:
         icon.stop()
-        _shutdown()
+        _shutdown(1 if crashed else 0)  # 1: keepalive starts it again

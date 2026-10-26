@@ -45,7 +45,8 @@ def _load() -> bool:
 
             if not os.path.exists(MODEL_PATH):
                 os.makedirs(os.path.dirname(MODEL_PATH), exist_ok=True)
-                urllib.request.urlretrieve(MODEL_URL, MODEL_PATH + ".part")
+                with urllib.request.urlopen(MODEL_URL, timeout=20) as resp, open(MODEL_PATH + ".part", "wb") as f:
+                    f.write(resp.read())  # 8 MB; the timeout means a stalled download can't hang start-up
                 os.replace(MODEL_PATH + ".part", MODEL_PATH)
             options = ort.SessionOptions()
             options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
