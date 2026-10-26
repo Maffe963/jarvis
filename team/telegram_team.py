@@ -21,7 +21,7 @@ import traceback
 import urllib.error
 import urllib.request
 
-from team import agents, approvals, events, messages
+from team import agents, approvals, events, messages, messenger
 from telegram_bot import MAX_MESSAGE, TelegramAPI, _env, incoming_file, save_incoming
 
 STATE_FILE = os.path.join(messages.FOLDER, "telegram.json")  # the group, and which topic is whose
@@ -241,11 +241,13 @@ class TeamBot:
                 helper = agents.find(sender)
                 if helper is not None and helper.parent:
                     self.post(f"🧩 {helper.name}: {text}", self._topic(sender), quiet=True)
-                elif self._topic(sender):
-                    self.post(f"💭 {text}", self._topic(sender))
+                elif self._topic(sender):  # a scheduled report waits for the digest; an answer to you buzzes now
+                    loud = messenger.notify_now(self._name(sender), text, answer=e.get("asked", False))
+                    self.post(f"💭 {text}", self._topic(sender), quiet=not loud)
                 return
             if to == "user":
-                self.post(f"❓ {text}\n\n(Reply here to answer.)", self._topic(sender))
+                loud = messenger.notify_now(self._name(sender), f"asked you: {text}", urgent=True)
+                self.post(f"❓ {text}\n\n(Reply here to answer.)", self._topic(sender), quiet=not loud)
                 self.post(f"❓ {self._name(sender)} asked you: {text}", self._all_topic(), quiet=True)
                 return
             self.post(f"{self._name(sender)} → {self._name(to)}: {text}", self._all_topic(), quiet=True)
@@ -258,14 +260,17 @@ class TeamBot:
         elif kind == "result" and getattr(agents.find(e["agent"]), "parent", ""):
             self.post(f"🧩 {self._name(e['agent'])} is done.", self._topic(e["agent"]), quiet=True)  # the specialist reports
         elif kind == "result":
-            self.post(f"✅ Result:\n\n{e['text']}", self._topic(e["agent"]))
+            loud = messenger.notify_now(self._name(e["agent"]), f"finished: {e['text']}", answer=True)
+            self.post(f"✅ Result:\n\n{e['text']}", self._topic(e["agent"]), quiet=not loud)
             self.post(f"✅ {self._name(e['agent'])} finished.", self._all_topic(), quiet=True)
         elif kind == "status" and getattr(agents.find(e["agent"]), "parent", ""):
             return  # a helper's ups and downs don't rename its specialist's topic
         elif kind == "status" and e["status"] in MARKS:
             agent, thread = agents.find(e["agent"]), self._topic(e["agent"])
             if e["status"] == "failed":
-                self.post(f"⚠️ It ran into a problem: {e.get('note', '')}", thread)
+                loud = messenger.notify_now(self._name(e["agent"]), f"ran into a problem: {e.get('note', '')}",
+                                            urgent=True)
+                self.post(f"⚠️ It ran into a problem: {e.get('note', '')}", thread, quiet=not loud)
             elif e["status"] == "stopped":
                 self.post("⏹ Stopped.", thread, quiet=True)
             if agent and thread:
@@ -291,17 +296,26 @@ class TeamBot:
                     pass
         elif kind == "approval":
             thread = self._topic(e.get("agent", ""))
-            text = f"🔐 {e['who']} wants your OK: {e['question']}"
-            sent = self.post(text, thread, reply_markup={"inline_keyboard": [[
-                {"text": "Yes", "callback_data": f"ap:{e['approval']}:yes"},
-                {"text": "No", "callback_data": f"ap:{e['approval']}:no"}]]})
+            question = e["question"]
+            if e.get("parked"):  # the agent carries on; this card stays answerable for 3 days
+                if len(question) > 600:
+                    question = question[:600].rsplit(" ", 1)[0] + "… (Details for all of it)"
+                buttons = [{"text": "✅ Approve", "callback_data": f"ap:{e['approval']}:yes"},
+                           {"text": "⏭ Skip", "callback_data": f"ap:{e['approval']}:no"},
+                           {"text": "📄 Details", "callback_data": f"ap:{e['approval']}:details"}]
+            else:
+                buttons = [{"text": "Yes", "callback_data": f"ap:{e['approval']}:yes"},
+                           {"text": "No", "callback_data": f"ap:{e['approval']}:no"}]
+            text = f"🔐 {e['who']} wants your OK: {question}"
+            sent = self.post(text, thread, quiet=not messenger.notify_now(e["who"], text, urgent=True),
+                             reply_markup={"inline_keyboard": [buttons]})
             if sent:
                 self._approvals[e["approval"]] = (thread, sent["message_id"], text)
         elif kind == "approval_done" and e["approval"] in self._approvals:
             _, message_id, text = self._approvals.pop(e["approval"])
+            label = "⌛ No answer in 3 days" if e.get("expired") else "✅ Yes" if e["approved"] else "❌ No"
             try:
-                self._call("editMessageText", chat_id=self.chat_id, message_id=message_id,
-                           text=f"{text}\n\n{'✅ Yes' if e['approved'] else '❌ No'}")
+                self._call("editMessageText", chat_id=self.chat_id, message_id=message_id, text=f"{text}\n\n{label}")
             except Exception:
                 pass
 
@@ -342,8 +356,18 @@ class TeamBot:
                 return
             self._call("answerCallbackQuery", callback_query_id=query["id"])
             prefix, approval, choice = (query.get("data", "").split(":") + ["", ""])[:3]
-            if prefix == "ap":
-                approvals.decide(approval, choice == "yes")
+            if prefix != "ap":
+                return
+            if choice == "details":
+                self.post(approvals.details(approval), query["message"].get("message_thread_id"), quiet=True)
+                return
+            remembered = approval in self._approvals  # a card from before a restart isn't
+            if approvals.decide(approval, choice == "yes") and not remembered:
+                try:  # mark it here, since approval_done can't find the card
+                    self._call("editMessageText", chat_id=self.chat_id, message_id=query["message"]["message_id"],
+                               text=f"{query['message'].get('text', '')}\n\n{'✅ Yes' if choice == 'yes' else '❌ No'}")
+                except Exception:
+                    pass
             return
 
         message = update.get("message") or {}
@@ -527,6 +551,7 @@ def start() -> None:
     team_token = _env("TEAM_TELEGRAM_BOT_TOKEN")
     if team_token and allowed_id:
         bot = TeamBot(team_token, allowed_id)
+        messenger.post = bot.post  # digests go to General
     elif _env("TELEGRAM_BOT_TOKEN") and allowed_id:
         bot = DirectMessages(_env("TELEGRAM_BOT_TOKEN"), allowed_id)
     else:

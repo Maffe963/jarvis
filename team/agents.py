@@ -386,7 +386,7 @@ class Agent:
                 self.set_status("working", _short(message, 120))
                 try:
                     reply = _ask(self, lambda: self.session.ask(
-                        self.history, lambda q: approvals.ask(q, self.name, self.id)), self.history)
+                        self.history, lambda q: approvals.request(q, self.name, self.id)), self.history)
                 except brain.TaskInterrupted:
                     break
                 self.history.append({"role": "assistant", "content": reply})
@@ -450,7 +450,7 @@ def _standing_turn(agent: "Agent", message: str) -> str:
     scheduled = message.startswith("(Scheduled job")
     try:
         reply = _ask(agent, lambda: session.ask(agent.history[-SCHEDULED_REPLAY:] if scheduled else agent.history,
-                                                lambda q: approvals.ask(q, agent.name, agent.id)), agent.history)
+                                                lambda q: approvals.request(q, agent.name, agent.id)), agent.history)
     finally:
         session.dispose()
         agent.session = None
@@ -506,7 +506,7 @@ def _run_standing(agent: "Agent", resumed: bool) -> None:
         if reply.strip() and not reply.strip().startswith(QUIET):
             logged = messages.add(agent.name, agent.id, "Jarvis", "jarvis", reply, kind="update")
             events.emit("message", sender=agent.id, to="jarvis", text=reply.strip()[:3500], kind="update",
-                        msg=logged["id"])  # line breaks kept: this is the agent's answer, read in its topic
+                        msg=logged["id"], asked=asked)  # line breaks kept: the agent's answer, read in its topic
         save()
     if not _shutting_down.is_set():
         agent.set_status("stopped")

@@ -12,7 +12,7 @@ import anthropic
 
 from brain import NEW_MESSAGE, BackendError, TaskInterrupted, cancel_task, standby_backend, think, warm_up
 from memory.conversation import HISTORY_FILE, add_turn, load_history, save_history
-from tools import caveman, reminders, upkeep
+from tools import attention, caveman, reminders, upkeep
 from tools import offline, quick
 from tools.registry import activity, run_tool, task_cancelled, wait_for_running_tool
 from tools.system import quit_requested, set_announcer, standby_requested
@@ -428,7 +428,9 @@ def run_voice() -> None:
 
     phone = start_phone()
     start_dashboard()
-    set_announcer(lambda msg: (print(f"\nJarvis: {msg}"), speak(msg), phone and phone.notify(msg)))
+    # Everything said unasked goes through attention: repeats dropped, held in do-not-disturb and quiet hours.
+    attention.setup(lambda msg: (print(f"\nJarvis: {msg}"), speak(msg)), phone.notify if phone else None)
+    set_announcer(attention.deliver)
     from dashboard import server as dashboard_server
     dashboard_server.speaker = speak
     history = load_history()
@@ -452,7 +454,7 @@ def run_voice() -> None:
     reminders.start()
     caveman.start()  # sends the Caveman test's results when it ends
     upkeep.start(busy)  # the 9am morning report and scheduled setup jobs (changes.json)
-    start_team(lambda msg: (print(f"\nJarvis: {msg}"), speak(msg)))
+    start_team(lambda msg: attention.deliver(msg, phone=False))  # the team service messages the phone itself
     exit_when_asked()
 
     def beep(freq: int) -> None:

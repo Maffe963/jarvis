@@ -208,6 +208,9 @@ def main() -> None:
     from team import telegram_team
 
     telegram_team.start()  # before restoring, so it sees the resumed agents' messages
+    from team import messenger
+
+    messenger.start()  # digests, urgent messages held over quiet hours, approvals that expired
     print(f"[team] resumed {agents.restore()} agent(s); listening on port {server.server_address[1]}")
     print(f"[team] standing agents: {agents.sync_standing()}")
     from team import standing

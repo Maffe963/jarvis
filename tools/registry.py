@@ -1,7 +1,8 @@
 """Every tool Jarvis can use, shared by both backends (direct API and Claude Code subscription)."""
+import json
 import threading
 
-from tools import (background, browser, desktop, facts, finder, gcal, lists, messaging, monitors, phone, projects, reminders,
+from tools import (attention, background, browser, desktop, facts, finder, gcal, lists, messaging, monitors, phone, projects, reminders,
                    spotify, ui, updater, voice_settings, watch, watchers, weather)
 from tools.files import (grant_folder_access, list_files, list_folder_access, read_file,
                          revoke_folder_access, write_file)
@@ -98,7 +99,7 @@ TOOLS = [
             "required": ["id_or_text"]
         }
     }
-] + finder.TOOLS + messaging.TOOLS + weather.TOOLS + lists.TOOLS + desktop.TOOLS + projects.TOOLS + voice_settings.TOOLS + monitors.TOOLS + ui.TOOLS + facts.TOOLS + phone.TOOLS + spotify.TOOLS + gcal.TOOLS + updater.TOOLS + watchers.TOOLS + background.TOOLS + browser.TOOLS + watch.TOOLS + team_client.TOOLS + SYSTEM_TOOLS
+] + attention.TOOLS + finder.TOOLS + messaging.TOOLS + weather.TOOLS + lists.TOOLS + desktop.TOOLS + projects.TOOLS + voice_settings.TOOLS + monitors.TOOLS + ui.TOOLS + facts.TOOLS + phone.TOOLS + spotify.TOOLS + gcal.TOOLS + updater.TOOLS + watchers.TOOLS + background.TOOLS + browser.TOOLS + watch.TOOLS + team_client.TOOLS + SYSTEM_TOOLS
 
 TOOL_MAP = {
     "web_search": web_search,
@@ -111,6 +112,7 @@ TOOL_MAP = {
     "set_reminder": reminders.set_reminder,
     "list_reminders": reminders.list_reminders,
     "cancel_reminder": reminders.cancel_reminder,
+    **attention.TOOL_MAP,
     **finder.TOOL_MAP,
     **weather.TOOL_MAP,
     **lists.TOOL_MAP,
@@ -243,8 +245,17 @@ def run_tool(name: str, inputs: dict, confirm=None, acknowledge=None, cancelled:
                 or gcal.confirmation(name, inputs) or updater.confirmation(name, inputs)
                 or browser.confirmation(name, inputs)
                 or needs_confirmation(name, inputs))
-    if question and not (confirm and confirm(question)):
-        return "The user declined this action. Do not retry it."
+    if question:
+        # The exact tool call, so an agent's parked approval only ever covers this action (team/approvals.py)
+        from team import approvals
+
+        approvals.current.key = f"{name}:{json.dumps(inputs, sort_keys=True, default=str)}"
+        try:
+            answer = confirm(question) if confirm else False
+        finally:
+            approvals.current.key = ""
+        if answer is not True:  # only a real yes runs it; a string is a parked approval's note for the agent
+            return answer if isinstance(answer, str) else "The user declined this action. Do not retry it."
     if acknowledge and name not in SILENT_TOOLS:
         acknowledge(ack_phrase(name, inputs))
     try:

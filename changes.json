@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-10-26",
+      "title": "Fewer buzzes, and approvals that wait for you",
+      "detail": "Your phone now only buzzes for things that need you: answers to what you asked, agents' questions, approvals, problems and anything marked urgent. Scheduled reports still land in each agent's topic, but quietly, and you get one digest at 9:00, 13:00 and 18:30 (JARVIS_DIGEST_TIMES); the same news twice in 12 hours is left out. Set JARVIS_QUIET_HOURS (say 23:00-07:30) for silence overnight, or say \"do not disturb\" any time and ask \"what did I miss?\" after; reminders and timers still speak in quiet hours. When an agent needs your OK it no longer waits 10 minutes and gives up: you get an Approve / Skip / Details card, it carries on with other work, and it does the thing once you tap Approve (cards last 3 days)."
+    },
+    {
+      "date": "2026-10-26",
       "title": "Out of ElevenLabs credits: no more delay before every sentence",
       "detail": "The free ElevenLabs plan's 10,000 credits a month ran out around 19 October, and since then Jarvis has tried ElevenLabs before every sentence, waited for the refusal, then used the Windows voice. Now he tells you once that the credits are gone, uses the Windows voice straight away, and checks ElevenLabs again every 15 minutes, so your chosen voice comes back by itself when the credits reset or are topped up."
     },
