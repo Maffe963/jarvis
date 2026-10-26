@@ -1585,7 +1585,7 @@ export function createScene(container, hooks) {
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.copy(HOME.target); controls.enableDamping = true; controls.dampingFactor = .07;
   controls.maxPolarAngle = Math.PI * .47; controls.minDistance = 5; controls.maxDistance = 40;
-  controls.autoRotate = true; controls.autoRotateSpeed = .35;
+  controls.autoRotate = false; controls.autoRotateSpeed = .35;   // space turns the slow spin on (it used to be on by default)
 
   let scene, composer, theme, themeKey;
   const nodes = {};            // id -> { group, pick, label, kind, status, spawnAt, info }
@@ -2017,7 +2017,17 @@ export function createScene(container, hooks) {
     controls.update();
     for (const [id, n] of Object.entries(nodes)) {
       const g = n.group, u = g.userData;
-      g.position.lerp(n.base, Math.min(1, dt * 4));            // glide when the layout changes
+      if (n.kind === "agent" && n.placed) {
+        // Agents drift slowly around their spot, each on its own path, so the scene is alive even when they're idle
+        // (busy ones drift a little more). Ground-based themes (houses, buildings) slide but don't lift off.
+        n.home ??= g.position.clone();
+        n.home.lerp(n.base, Math.min(1, dt * 4));            // glide when the layout changes
+        const s = n.seed ??= [...id].reduce((h, c) => h * 31 + c.charCodeAt(0) | 0, 7) % 1000 / 159, amp = ACTIVE.includes(n.status) ? 1.3 : 1;
+        g.position.set(n.home.x + Math.sin(t * .23 + s) * .45 * amp,
+                       n.home.y + (u.ground ? 0 : (.35 + Math.sin(t * .61 + s * 1.7) * .3) * amp),
+                       n.home.z + Math.cos(t * .19 + s * .8) * .45 * amp);
+        g.rotation.z = u.ground ? 0 : Math.sin(t * .47 + s) * .05;
+      } else g.position.lerp(n.base, Math.min(1, dt * 4));     // glide when the layout changes
       if (n.spawnAt) {
         const k = Math.min(1, (now - n.spawnAt) / 800); g.scale.setScalar(Math.max(.001, easeBack(k)));
         if (k >= 1) n.spawnAt = null;
