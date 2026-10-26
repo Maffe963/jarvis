@@ -1700,8 +1700,9 @@ export function createScene(container, hooks) {
     return pos;
   }
   // back the camera off when the team spreads wider than the view
-  let fit = 1, userMoved = false;
+  let fit = 1, userMoved = false, roamMax = 10;   // how far out agents roam: the widest spot in the layout
   function fitTo(pos) {
+    roamMax = Math.max(6, ...Object.values(pos).map(p => Math.hypot(p.x, p.z)));
     const spread = Math.max(7, ...Object.values(pos).map(p => Math.abs(p.x) * 1.15), ...Object.values(pos).map(p => Math.abs(p.z) * 1.4));
     const want = Math.min(1.45, Math.max(1, spread / 8.2));
     if (Math.abs(want - fit) < .04) return;
@@ -2018,14 +2019,17 @@ export function createScene(container, hooks) {
     for (const [id, n] of Object.entries(nodes)) {
       const g = n.group, u = g.userData;
       if (n.kind === "agent" && n.placed) {
-        // Agents drift slowly around their spot, each on its own path, so the scene is alive even when they're idle
-        // (busy ones drift a little more). Ground-based themes (houses, buildings) slide but don't lift off.
+        // Agents roam the whole map: each one slowly circles Jarvis at its own speed and in its own direction,
+        // drifting in and out between near the middle and the edge of the view, and bobbing (busy ones a little
+        // faster). Ground-based themes (houses, buildings) roam without lifting off.
         n.home ??= g.position.clone();
-        n.home.lerp(n.base, Math.min(1, dt * 4));            // glide when the layout changes
-        const s = n.seed ??= [...id].reduce((h, c) => h * 31 + c.charCodeAt(0) | 0, 7) % 1000 / 159, amp = ACTIVE.includes(n.status) ? 1.3 : 1;
-        g.position.set(n.home.x + Math.sin(t * .23 + s) * .45 * amp,
-                       n.home.y + (u.ground ? 0 : (.35 + Math.sin(t * .61 + s * 1.7) * .3) * amp),
-                       n.home.z + Math.cos(t * .19 + s * .8) * .45 * amp);
+        n.home.lerp(n.base, Math.min(1, dt * 4));            // its spot in the layout: where its path starts
+        const s = n.seed ??= Math.abs([...id].reduce((h, c) => h * 31 + c.charCodeAt(0) | 0, 7)) % 1000 / 159;
+        const pace = (ACTIVE.includes(n.status) ? 1.4 : 1) * (.028 + (s % 1) * .03) * (Math.floor(s * 10) % 2 ? 1 : -1);
+        n.roam = (n.roam || 0) + pace * dt;
+        const ang = Math.atan2(n.home.z, n.home.x) + n.roam + Math.sin(t * .07 + s) * .5;
+        const r = Math.min(roamMax, Math.max(4.2, Math.hypot(n.home.x, n.home.z) * (.72 + .38 * Math.sin(t * .09 + s * 1.3))));
+        g.position.set(Math.cos(ang) * r, n.home.y + (u.ground ? 0 : .4 + Math.sin(t * .61 + s * 1.7) * .35), Math.sin(ang) * r);
         g.rotation.z = u.ground ? 0 : Math.sin(t * .47 + s) * .05;
       } else g.position.lerp(n.base, Math.min(1, dt * 4));     // glide when the layout changes
       if (n.spawnAt) {

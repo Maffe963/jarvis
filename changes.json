@@ -4,7 +4,7 @@
     {
       "date": "2026-10-26",
       "title": "Agents float on the dashboard, and the view stays still",
-      "detail": "The agents on the dashboard map now drift slowly around their spots, each on its own path (a bit more while they're working), so the scene feels alive even when everyone is on standby. The camera no longer spins on its own; press space if you want the slow spin back."
+      "detail": "The agents on the dashboard map now roam the whole map, each slowly circling Jarvis at its own speed and direction and drifting in and out (a bit faster while they're working), so the scene feels alive even when everyone is on standby. The camera no longer spins on its own; press space if you want the slow spin back."
     },
     {
       "date": "2026-10-26",
