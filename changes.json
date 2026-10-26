@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-10-26",
+      "title": "A daily health check",
+      "detail": "Every morning at 8:45 (JARVIS_HEALTH_TIME) Jarvis checks, without using Claude, that Google Calendar, Spotify, Gmail and ElevenLabs are still signed in, that there's disk space, and how the agents' jobs went over the last day: any that failed, never ran or have been stuck for hours, and whether the team service kept restarting. Problems show up in the 9:00 digest; a restart loop is reported straight away. Ask \"run a health check\" any time. Every scheduled job is now logged in memory/team/ledger.jsonl."
+    },
+    {
+      "date": "2026-10-26",
       "title": "Fewer buzzes, and approvals that wait for you",
       "detail": "Your phone now only buzzes for things that need you: answers to what you asked, agents' questions, approvals, problems and anything marked urgent. Scheduled reports still land in each agent's topic, but quietly, and you get one digest at 9:00, 13:00 and 18:30 (JARVIS_DIGEST_TIMES); the same news twice in 12 hours is left out. Set JARVIS_QUIET_HOURS (say 23:00-07:30) for silence overnight, or say \"do not disturb\" any time and ask \"what did I miss?\" after; reminders and timers still speak in quiet hours. When an agent needs your OK it no longer waits 10 minutes and gives up: you get an Approve / Skip / Details card, it carries on with other work, and it does the thing once you tap Approve (cards last 3 days)."
     },

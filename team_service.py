@@ -23,7 +23,7 @@ from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv(os.path.join(ROOT, ".env"))
 
-from team import agents, approvals, client, events, messages  # noqa: E402
+from team import agents, approvals, client, events, health, messages  # noqa: E402
 from tools import system  # noqa: E402
 
 LOG_FILE = os.path.join(messages.FOLDER, "service.log")
@@ -43,6 +43,7 @@ CALLS = {
     "answer_approval": (agents.answer_approval, ("approval", "yes")),
     "start_specialists": (agents.sync_standing, ()),
     "clear_finished": (agents.clear_finished, ()),
+    "health_check": (lambda: health.check(), ()),
 }
 
 
@@ -208,17 +209,23 @@ def main() -> None:
     from team import telegram_team
 
     telegram_team.start()  # before restoring, so it sees the resumed agents' messages
-    from team import messenger
+    from team import ledger, messenger
 
+    ledger.add("service", pid=os.getpid(), version=VERSION)
     messenger.start()  # digests, urgent messages held over quiet hours, approvals that expired
+    health.start()     # the daily health check, and a heads-up if the service keeps restarting
     print(f"[team] resumed {agents.restore()} agent(s); listening on port {server.server_address[1]}")
     print(f"[team] standing agents: {agents.sync_standing()}")
     from team import standing
 
     def run_job(name: str, text: str) -> None:
         agent = next((a for a in agents.active() if a.kind == "standing" and a.name == name), None)
+        job = " ".join(text.split())[:80]
         if agent:
+            ledger.add("queued", agent=name, job=job)
             agent.put(text)
+        else:
+            ledger.add("missed", agent=name, job=job, why="the agent isn't running")
 
     standing.scheduler(run_job)
     try:

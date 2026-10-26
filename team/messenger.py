@@ -96,6 +96,15 @@ def notify_now(agent: str, text: str, answer: bool = False, urgent: bool = False
         return loud
 
 
+def report(sender: str, text: str, urgent: bool = False) -> None:
+    """Something from the team itself (the health check): posted in General, buzzing only if notify_now says so."""
+    loud = notify_now(sender, text, urgent=urgent)
+    if post is not None:
+        post(f"🩺 {sender}: {text}", None, not loud)
+    else:
+        print(f"[{sender}] {text}")
+
+
 def digest(urgent_only: bool = False) -> str:
     """Post what's been held as one message in General (with a notification). Returns what was sent (or why not)."""
     with _lock:

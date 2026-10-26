@@ -25,7 +25,7 @@ import threading
 import time
 import uuid
 
-from team import approvals, coding, events, messages, standing
+from team import approvals, coding, events, ledger, messages, standing
 from tools import system
 
 MAX_AGENTS = 5
@@ -491,11 +491,17 @@ def _run_standing(agent: "Agent", resumed: bool) -> None:
                     message = None
             if message is None or agent.cancelled.is_set():
                 break
+        job, began = _short(message or "", 80), time.time()
+        ledger.add("started", agent=agent.name, job=job)
         try:
             reply = _standing_turn(agent, message)
+            ledger.add("finished", agent=agent.name, job=job, outcome="ok", seconds=round(time.time() - began))
         except brain.TaskInterrupted:
+            ledger.add("finished", agent=agent.name, job=job, outcome="stopped", seconds=round(time.time() - began))
             break
         except Exception as e:  # one failed job doesn't end a standing agent
+            ledger.add("finished", agent=agent.name, job=job, outcome="failed", error=str(e)[:300],
+                       seconds=round(time.time() - began))
             if _shutting_down.is_set():
                 return
             reply = f"(That job failed: {e})"
