@@ -31,3 +31,4 @@ memory/caveman_*
 memory/upkeep.json*
 memory/dashboard_sessions.json*
 .claude/worktrees/
+memory/crash.log*

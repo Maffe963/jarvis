@@ -2,6 +2,11 @@
   "_about": "What's changed in Jarvis and what's planned, shown in the dashboard's Changes tab and the 9am morning report. Update it with every change: add to 'done' (newest first) and move or add items in 'planned'.",
   "done": [
     {
+      "date": "2026-10-26",
+      "title": "Jarvis comes back after a crash",
+      "detail": "Cutting Jarvis off mid-sentence could crash him outright (two parts of the speaker code closing the same audio stream at once). The speaker now has its own player, so that can't happen. If Jarvis still crashes for any other reason, he restarts by himself a few seconds later, and after 5 crashes in half an hour he comes back phone-only so you can still reach him. What he was doing at the crash is saved in memory/crash.log. Run startup.py shortcuts (and install, if he starts at sign-in) once to update the shortcuts."
+    },
+    {
       "date": "2026-10-20",
       "title": "No tasks you didn't ask for",
       "detail": "Claude Code no longer schedules reminders, check-ins, routines or suggested tasks on its own when working on Jarvis; it asks first."

@@ -49,7 +49,7 @@ class Telegram:
 
 
 def start_jarvis(phone_only: bool) -> None:
-    args = [PYTHONW, "main.py", "--tray"] + (["--remote"] if phone_only else [])
+    args = [PYTHONW, "keepalive.py", "--tray"] + (["--remote"] if phone_only else [])  # restarts it after a crash
     env = dict(os.environ, JARVIS_STARTED_FROM_PHONE="1")
     subprocess.Popen(args, cwd=ROOT, env=env, creationflags=subprocess.DETACHED_PROCESS)
 

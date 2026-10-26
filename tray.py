@@ -1,6 +1,6 @@
 """Run Jarvis in the background with an icon by the clock (this is what the Jarvis shortcut starts).
 
-    .venv/Scripts/pythonw.exe main.py --tray
+    .venv/Scripts/pythonw.exe keepalive.py --tray   (restarts it after a crash; or main.py --tray directly)
 
 Output goes to memory/jarvis.log instead of a console window. Starting Jarvis while it's already running
 turns the running one off, so the shortcut works as an on/off switch.
@@ -15,9 +15,11 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 LOG_FILE = os.path.join(ROOT, "memory", "jarvis.log")
 MAX_LOG_BYTES = 1_000_000
 OFF_SWITCH = "Local\\JarvisTurnOff"
+CRASH_FILE = os.path.join(ROOT, "memory", "crash.log")
 
 _mutex = None
 _icon = None
+_crash_log = None  # kept open: faulthandler writes to it at the moment of a crash
 
 
 def claim_single_instance() -> bool:
@@ -79,6 +81,14 @@ def _redirect_output() -> None:
         os.replace(LOG_FILE, LOG_FILE + ".old")
     log = open(LOG_FILE, "a", encoding="utf-8", buffering=1)
     sys.stdout = sys.stderr = log
+    # A native crash leaves no Python traceback; faulthandler writes what every thread was doing to crash.log.
+    import faulthandler
+
+    if os.path.exists(CRASH_FILE) and os.path.getsize(CRASH_FILE) > MAX_LOG_BYTES:
+        os.replace(CRASH_FILE, CRASH_FILE + ".old")
+    global _crash_log
+    _crash_log = open(CRASH_FILE, "a", encoding="utf-8")
+    faulthandler.enable(_crash_log, all_threads=True)
 
 
 def _shutdown() -> None:
