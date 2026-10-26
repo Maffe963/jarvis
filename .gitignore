@@ -32,3 +32,7 @@ memory/upkeep.json*
 memory/dashboard_sessions.json*
 .claude/worktrees/
 memory/crash.log*
+memory/archive/
+memory/vault/
+memory/search.db*
+memory/attention.json*

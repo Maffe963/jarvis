@@ -25,6 +25,7 @@ import threading
 import time
 import uuid
 
+from memory import archive
 from team import approvals, coding, events, ledger, messages, standing
 from tools import system
 
@@ -65,7 +66,7 @@ QUIET = "[quiet]"  # a standing agent's whole reply when a job found nothing wor
 CHANGING_TOOLS = ("write_file", "run_project_command", "write_code", "edit_code", "delete_code", "commit", "push")
 KINDS = ("agent", "coder")  # what Jarvis can start; the Reviewer starts by itself, standing agents from their file
 TEMPORARY = ("agent", "coder", "reviewer")  # agents that finish (not standing ones)
-EVERY_AGENT = {"watch_video"}  # read-only tools every agent gets, whatever its definition lists
+EVERY_AGENT = {"watch_video", "recall"}  # read-only tools every agent gets, whatever its definition lists
 STANDING_HISTORY = 40  # turns a standing agent keeps; older ones live on in its notebook and the message log
 SCHEDULED_REPLAY = 4  # turns replayed for a scheduled job (its notebook carries the rest), instead of the usual 12
 STANDING_PROMPT = """You are {name}, one of the user's standing specialists on a team led by Jarvis, the user's
@@ -506,6 +507,7 @@ def _run_standing(agent: "Agent", resumed: bool) -> None:
                 return
             reply = f"(That job failed: {e})"
             agent.history.append({"role": "assistant", "content": reply})
+        archive.agent_job(agent.name, message or "", reply)  # kept for good (its history keeps the last turns)
         asked, message = (message or "").startswith("Message from the user"), None
         if reply.strip().startswith(QUIET) and asked:
             reply = "Nothing new to report right now."  # the user asked: they get an answer, even an empty one

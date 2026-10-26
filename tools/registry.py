@@ -6,6 +6,7 @@ from tools import (attention, background, browser, desktop, facts, finder, gcal,
                    spotify, ui, updater, voice_settings, watch, watchers, weather)
 from tools.files import (grant_folder_access, list_files, list_folder_access, read_file,
                          revoke_folder_access, write_file)
+from memory import search as memory_search
 from tools.search import web_search
 from tools.system import SYSTEM_TOOL_MAP, SYSTEM_TOOLS, needs_confirmation
 from team import client as team_client
@@ -99,7 +100,7 @@ TOOLS = [
             "required": ["id_or_text"]
         }
     }
-] + attention.TOOLS + finder.TOOLS + messaging.TOOLS + weather.TOOLS + lists.TOOLS + desktop.TOOLS + projects.TOOLS + voice_settings.TOOLS + monitors.TOOLS + ui.TOOLS + facts.TOOLS + phone.TOOLS + spotify.TOOLS + gcal.TOOLS + updater.TOOLS + watchers.TOOLS + background.TOOLS + browser.TOOLS + watch.TOOLS + team_client.TOOLS + SYSTEM_TOOLS
+] + attention.TOOLS + memory_search.TOOLS + finder.TOOLS + messaging.TOOLS + weather.TOOLS + lists.TOOLS + desktop.TOOLS + projects.TOOLS + voice_settings.TOOLS + monitors.TOOLS + ui.TOOLS + facts.TOOLS + phone.TOOLS + spotify.TOOLS + gcal.TOOLS + updater.TOOLS + watchers.TOOLS + background.TOOLS + browser.TOOLS + watch.TOOLS + team_client.TOOLS + SYSTEM_TOOLS
 
 TOOL_MAP = {
     "web_search": web_search,
@@ -113,6 +114,7 @@ TOOL_MAP = {
     "list_reminders": reminders.list_reminders,
     "cancel_reminder": reminders.cancel_reminder,
     **attention.TOOL_MAP,
+    **memory_search.TOOL_MAP,
     **finder.TOOL_MAP,
     **weather.TOOL_MAP,
     **lists.TOOL_MAP,

@@ -11,6 +11,7 @@ load_dotenv()
 import anthropic
 
 from brain import NEW_MESSAGE, BackendError, TaskInterrupted, cancel_task, standby_backend, think, warm_up
+from memory import archive
 from memory.conversation import HISTORY_FILE, add_turn, load_history, save_history
 from tools import attention, caveman, reminders, upkeep
 from tools import offline, quick
@@ -122,6 +123,9 @@ def respond(history: list[dict], user_text: str, confirm, say, history_file: str
         finally:
             if result is not None:
                 show("out", "Stopped." if result[1] is None else result[1])
+                last = result[0][-1] if result[0] else {}
+                if last.get("role") == "assistant":  # kept for good (the history itself is trimmed)
+                    archive.turn(history_file, user_text, str(last.get("content", "")))
             if actions_out is not None:
                 actions_out[:] = list(activity)
 

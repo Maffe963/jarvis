@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-10-26",
+      "title": "Jarvis remembers everything",
+      "detail": "Jarvis used to forget anything older than the last 20 exchanges. Now every conversation (voice, phone, dashboard) and every agent job is kept for good, and Jarvis and the agents can search all of it, plus the team's messages, the agents' notebooks and your saved facts (\"what did the chef suggest last week?\", \"what did I say about the dentist?\"). The conversations are also written as daily notes you can read in Obsidian: point JARVIS_VAULT at your Obsidian vault and Jarvis writes only in its own Jarvis folder there, and can search your own notes too."
+    },
+    {
+      "date": "2026-10-26",
       "title": "A daily health check",
       "detail": "Every morning at 8:45 (JARVIS_HEALTH_TIME) Jarvis checks, without using Claude, that Google Calendar, Spotify, Gmail and ElevenLabs are still signed in, that there's disk space, and how the agents' jobs went over the last day: any that failed, never ran or have been stuck for hours, and whether the team service kept restarting. Problems show up in the 9:00 digest; a restart loop is reported straight away. Ask \"run a health check\" any time. Every scheduled job is now logged in memory/team/ledger.jsonl."
     },
