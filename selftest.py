@@ -1,0 +1,239 @@
+"""Quick offline checks of the parts that are easy to break, so an edit can't quietly break them (idea from Oli's Jarvis).
+
+    .venv/Scripts/python.exe -X utf8 selftest.py      # ~15 s; plays only silence, changes nothing of yours
+
+Run it after editing Jarvis and before restarting it. Each check prints PASS or FAIL; the exit code is the number
+of failures. State files go to a temp folder; nothing is sent anywhere, and no Claude, Telegram or account is used
+(Smart Turn and the speech model are skipped if they aren't downloaded yet).
+"""
+import json
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from datetime import datetime
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, ROOT)
+TMP = tempfile.mkdtemp(prefix="jarvis-selftest-")
+failures: list[str] = []
+
+
+def check(name: str, ok) -> None:
+    print(("PASS " if ok else "FAIL ") + name, flush=True)
+    if not ok:
+        failures.append(name)
+
+
+def section(name: str, run) -> None:
+    print(f"\n== {name}")
+    try:
+        run()
+    except Exception as e:
+        import traceback
+
+        traceback.print_exc()
+        check(f"{name} ran without crashing ({e})", False)
+
+
+def imports() -> None:
+    import main  # noqa: F401
+    import team_service  # noqa: F401
+    import tray  # noqa: F401
+    from tools import registry
+
+    names = [t["name"] for t in registry.TOOLS]
+    check("every module imports", True)
+    check("every tool has a handler", not [n for n in names if n not in registry.TOOL_MAP])
+    check("no tool is listed twice", len(names) == len(set(names)))
+    with open(os.path.join(ROOT, "changes.json"), encoding="utf-8") as f:
+        check("changes.json is valid", "done" in json.load(f))
+
+
+def speaker() -> None:
+    import numpy as np
+
+    from voice import tts
+
+    clean = 0
+    for _ in range(30):  # the barge-in race that used to crash Jarvis: stop() from another thread mid-clip
+        tts._interrupted.clear()
+        t = threading.Thread(target=tts._play, args=(np.zeros((16000, 1), dtype=np.int16), 16000, tts._interrupted))
+        t.start()
+        time.sleep(random.uniform(0, 0.12))
+        tts.stop()
+        t.join(3)
+        clean += not t.is_alive()
+    check("stopping mid-sentence from another thread, 30 times", clean == 30 and not tts._clips)
+    tts._interrupted.clear()
+    began = time.monotonic()
+    tts._play(np.zeros((8000, 1), dtype=np.int16), 16000)
+    check("a 0.5 s clip plays in under 0.75 s (no gap between sentences)", time.monotonic() - began < 0.75)
+    tts._eleven_down_until, tts.eleven_problem = 0.0, ""
+    said = []
+    from tools import system
+
+    system.set_announcer(said.append)
+    tts._eleven_failed(Exception("{'detail': {'code': 'quota_exceeded', 'message': 'This request exceeds your quota'}}"))
+    time.sleep(0.2)
+    check("out of ElevenLabs credits: skipped 15 min, said once",
+          tts._eleven_down_until > time.time() + 800 and len(said) == 1)
+    tts._eleven_down_until, tts.eleven_problem = 0.0, ""
+
+
+def keepalive() -> None:
+    folder = os.path.join(TMP, "keepalive")
+    os.makedirs(os.path.join(folder, "memory"))
+    shutil.copy(os.path.join(ROOT, "keepalive.py"), folder)
+    with open(os.path.join(folder, "main.py"), "w") as f:  # crashes twice, then exits normally
+        f.write("import os\nf = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'n')\n"
+                "n = int(open(f).read()) if os.path.exists(f) else 0\nopen(f, 'w').write(str(n + 1))\n"
+                "os._exit(3 if n < 2 else 0)\n")
+    code = subprocess.call([sys.executable, os.path.join(folder, "keepalive.py"), "--tray"], timeout=40)
+    with open(os.path.join(folder, "n")) as f:
+        runs = int(f.read())
+    check("keepalive restarts after a crash and stops on a normal exit", code == 0 and runs == 3)
+
+
+def listening() -> None:
+    import numpy as np
+
+    from voice import mic, stt, turn
+
+    real = mic.read
+    blocks = iter([np.full(1280, 0.05, np.float32)] * 13 + [np.zeros(1280, np.float32)] * 80)
+    mic.read = lambda timeout=None: next(blocks)
+    seen = []
+    watcher = threading.Thread(target=lambda: [seen.append(stt.listening.is_set()) or time.sleep(0.01) for _ in range(5)])
+    try:
+        watcher.start()
+        audio = stt.record_until_silence()
+    finally:
+        mic.read = real
+        watcher.join()
+    check("a request is recorded up to the pause", 1.0 <= len(audio) / 16000 <= 3.5)
+    check("the orb sees 'listening' while recording, and not after", any(seen) and not stt.listening.is_set())
+    if os.path.exists(turn.MODEL_PATH):
+        check("Smart Turn answers in under 0.5 s",
+              (lambda t: (turn.probability(np.zeros(16000, np.float32)), time.monotonic() - t)[1] < 0.5)(time.monotonic()))
+    else:
+        print("skip Smart Turn (not downloaded yet; Jarvis gets it on first start)")
+
+
+def messenger_and_approvals() -> None:
+    from team import agents, approvals, events, messenger
+    from tools import attention, registry
+
+    messenger.STATE_FILE = os.path.join(TMP, "messenger.json")
+    approvals.STATE_FILE = os.path.join(TMP, "approvals.json")
+    attention.STATE_FILE = os.path.join(TMP, "attention.json")
+    os.environ["JARVIS_QUIET_HOURS"] = ""
+    posted = []
+    messenger.post = lambda text, thread, quiet: posted.append((text, quiet))
+    check("an answer to you buzzes now", messenger.notify_now("Chef", "Here's dinner", answer=True))
+    check("a scheduled report waits for the digest", not messenger.notify_now("Trade Analyst", "Recap: 3 trades today"))
+    check("the same report again is left out", not messenger.notify_now("Trade Analyst", "Recap: 5 trades today"))
+    check("the digest is one loud message", "Trade Analyst" in messenger.digest() and posted[-1][1] is False)
+    os.environ["JARVIS_QUIET_HOURS"] = "00:00-23:59"
+    check("quiet hours hold even urgent things", not messenger.notify_now("Job Hunter", "[urgent] closes tonight"))
+    os.environ["JARVIS_QUIET_HOURS"] = ""
+
+    emit, deliver = events.emit, agents.deliver
+    seen, told = [], []
+    events.emit = lambda kind, **d: seen.append(d) or {}
+    agents.deliver = lambda sender, to, text, via="": told.append(to) or "ok"
+    try:
+        approvals.current.key = 'send_email:{"to": "a@b.c"}'
+        check("an agent's risky action is parked with a card",
+              "Parked" in str(approvals.request("Send it?", "Ghostwriter", "g1")) and seen[-1].get("parked"))
+        check("Approve tells the agent", approvals.decide(seen[-1]["approval"], True) and told == ["g1"])
+        check("the approved action then goes through, once",
+              approvals.request("Send it?", "Ghostwriter", "g1") is True
+              and "Parked" in str(approvals.request("Send it?", "Ghostwriter", "g1")))
+        approvals.current.key = ""
+        ran = []
+        registry.TOOL_MAP["_selftest"] = lambda **kw: ran.append(1) or "done"
+        real = registry.needs_confirmation
+        registry.needs_confirmation = lambda name, inputs: "Risky?" if name == "_selftest" else real(name, inputs)
+        try:
+            parked = registry.run_tool("_selftest", {}, confirm=lambda q: "Parked: card sent",
+                                       cancelled=threading.Event(), log=[])
+            check("a parked answer never runs the tool", not ran and parked == "Parked: card sent")
+            registry.run_tool("_selftest", {}, confirm=lambda q: True, cancelled=threading.Event(), log=[])
+            check("a real yes does", ran == [1])
+        finally:
+            registry.needs_confirmation = real
+            del registry.TOOL_MAP["_selftest"]
+    finally:
+        events.emit, agents.deliver, messenger.post = emit, deliver, None
+
+    said = []
+    attention.setup(said.append, None)
+    attention.deliver("Sir, Chef says: dinner")
+    attention.deliver("Sir, Chef says: dinner")
+    check("a repeat announcement isn't said twice", said == ["Sir, Chef says: dinner"])
+    os.environ["JARVIS_QUIET_HOURS"] = "00:00-23:59"
+    attention.deliver("Sir, your timer is done.")
+    attention.deliver("Sir, Job Hunter has finished.")
+    os.environ["JARVIS_QUIET_HOURS"] = ""
+    check("quiet hours: timers still speak, agent news is held",
+          said[-1] == "Sir, your timer is done." and "Job Hunter" in attention.missed())
+
+
+def health() -> None:
+    from team import health as h
+    from team import ledger
+
+    ledger.LEDGER_FILE = os.path.join(TMP, "ledger.jsonl")
+    h.STATE_FILE = os.path.join(TMP, "health.json")
+    h._sign_ins = lambda: []  # no accounts in a selftest
+    ledger.add("service")
+    ledger.add("started", agent="Chef", job="dinner")
+    ledger.add("finished", agent="Chef", job="dinner", outcome="failed", error="boom")
+    ledger.add("missed", agent="Ghostwriter", job="inbox", why="the agent isn't running")
+    result = h.check()
+    check("the health check reports failed and missed jobs", "boom" in result and "Ghostwriter" in result)
+    reports = []
+    from team import messenger
+
+    messenger.report = lambda sender, text, urgent=False: reports.append(text)
+    os.environ["JARVIS_HEALTH_TIME"] = "00:00"
+    h.daily(datetime.now())
+    h.daily(datetime.now())
+    check("it runs once a day", len(reports) == 1)
+
+
+def memory() -> None:
+    from memory import archive, search
+
+    os.environ["JARVIS_VAULT"] = os.path.join(TMP, "vault")
+    os.makedirs(os.path.join(TMP, "vault", "Notes"))
+    with open(os.path.join(TMP, "vault", "Notes", "Curry.md"), "w", encoding="utf-8") as f:
+        f.write("# Green curry\n\nThai basil and coconut milk.\n")
+    archive.TURNS, archive.AGENTS = os.path.join(TMP, "turns.jsonl"), os.path.join(TMP, "agents.jsonl")
+    search.APPEND_ONLY = (archive.TURNS, archive.AGENTS, os.path.join(TMP, "messages.jsonl"))
+    search.MESSAGES, search.NOTEBOOKS = search.APPEND_ONLY[2], os.path.join(TMP, "notebooks")
+    search.FACTS, search.DB_FILE = os.path.join(TMP, "facts.json"), os.path.join(TMP, "search.db")
+    archive.turn("history.json", "What did the dentist say?", "Wisdom teeth out in spring.")
+    archive.agent_job("Chef", "(Scheduled job) dinners", "Monday: bibimbap.")
+    check("an old chat is found", "spring" in search.recall("dentist"))
+    check("an agent job is found", "bibimbap" in search.recall("bibimbap"))
+    check("your own vault notes are found", "Curry" in search.recall("thai basil"))
+    check("Jarvis's daily note is written for Obsidian",
+          os.path.exists(os.path.join(TMP, "vault", "Jarvis", "Conversations", time.strftime("%Y-%m-%d") + ".md")))
+    check("nothing new: the index reads nothing", search.update() == 0)
+
+
+if __name__ == "__main__":
+    os.environ.pop("JARVIS_QUIET_HOURS", None)
+    for name, run in [("Imports", imports), ("Speaker", speaker), ("Keepalive", keepalive),
+                      ("Listening", listening), ("Messenger, approvals, quiet hours", messenger_and_approvals),
+                      ("Health check", health), ("Memory", memory)]:
+        section(name, run)
+    shutil.rmtree(TMP, ignore_errors=True)
+    print(f"\n{'All checks passed.' if not failures else f'{len(failures)} failed: ' + '; '.join(failures)}")
+    os._exit(len(failures))

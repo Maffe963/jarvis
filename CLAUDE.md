@@ -6,4 +6,5 @@ scheduled triggers, no send_later reminders or self check-ins (including the saf
 suggested-task cards (spawn_task), no loops or cron jobs. If one seems useful, ask me in a sentence and leave it
 at that. Watching a PR for CI and review events is fine; scheduling check-ins on it is not.
 
-See REVIEW.md for how changes are reviewed, and update changes.json with every change.
+See REVIEW.md for how changes are reviewed, and update changes.json with every change. After editing Jarvis, run
+`.venv/Scripts/python.exe -X utf8 selftest.py` (~20 s, offline) and add a check there for anything new that could break.
