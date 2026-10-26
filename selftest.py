@@ -233,10 +233,11 @@ def memory() -> None:
     check("an agent job is found", "bibimbap" in search.recall("bibimbap"))
     from tools import files
 
-    check("a vault outside the folders Jarvis may read isn't searched", "Curry" not in search.recall("thai basil"))
     real = files.allowed_folders
-    files.allowed_folders = lambda: [TMP]
     try:
+        files.allowed_folders = lambda: []  # not your real grants: they may well cover the temp folder
+        check("a vault outside the folders Jarvis may read isn't searched", "Curry" not in search.recall("thai basil"))
+        files.allowed_folders = lambda: [TMP]
         check("your own vault notes are found once the folder is allowed", "Curry" in search.recall("thai basil"))
     finally:
         files.allowed_folders = real
