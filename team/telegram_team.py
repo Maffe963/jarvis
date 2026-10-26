@@ -201,6 +201,20 @@ class TeamBot:
         if self.chat_id is None:
             return
         kind = e["type"]
+        if kind == "renamed":  # same topic, new title (and a standing agent that was welcomed stays welcomed)
+            agent, thread = agents.find(e["agent"]), self._topic(e["agent"])
+            welcomed = self.state.setdefault("welcomed", [])
+            self.state["welcomed"] = [e["name"] if n == e["old"] else n for n in welcomed]
+            self._save()
+            if agent and thread:
+                mark = MARKS.get(agent.status, "🤖") if e["agent"] in self.state.get("marked", []) else "🤖"
+                try:
+                    self._call("editForumTopic", chat_id=self.chat_id, message_thread_id=thread,
+                               name=f"{mark} {agent.name} · {agent.role}"[:128])
+                    self.post(f"✏️ Renamed from {e['old']} to {agent.name}.", thread, quiet=True)
+                except Exception as err:
+                    print(f"[team telegram] couldn't rename the topic: {err}")
+            return
         if kind == "cleared":  # finished agents taken off the team: close their topics (history stays readable)
             for agent_id in e.get("agents", []):
                 thread = self.state["topics"].pop(agent_id, None)

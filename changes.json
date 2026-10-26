@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-10-26",
+      "title": "Rename your agents",
+      "detail": "Say \"rename Chef to Bruno\" (by voice, phone or the dashboard) and Jarvis asks once, then renames the agent everywhere: it keeps its notebook, history, schedule, Telegram topic and any approvals waiting for you, and the dashboard shows the new name straight away. If another agent's instructions mention the old name, Jarvis tells you which one so you can update it."
+    },
+    {
+      "date": "2026-10-26",
       "title": "A clearer Tasks tab on the dashboard",
       "detail": "The Tasks tab used to say \"0 agents working\" and then list all eight specialists as \"8 active\", each with its whole instructions and a \"190h\" timer. Now \"Working on now\" shows only agents that are actually doing something, the specialists who are waiting are one row of names you can click to talk to, and \"Coming up\" shows each agent's next job in a few words with how many more follow in the next 24 hours."
     },

@@ -68,7 +68,7 @@ def _save(state: dict) -> None:
     os.replace(tmp, STATE_FILE)
 
 
-def _key(question: str, who: str) -> str:
+def _key(question: str, who: str) -> str:  # who = the agent's id when known, so a rename keeps its approvals
     action = getattr(current, "key", "") or question
     return hashlib.sha1(f"{who}|{action}".encode("utf-8", "replace")).hexdigest()
 
@@ -80,7 +80,7 @@ def request(question: str, who: str, agent_id: str = "") -> bool | str:
 
     if messenger.post is None:  # no team group to put a card in: ask on the dashboard as before
         return ask(question, who, agent_id)
-    key, now = _key(question, who), time.time()
+    key, now = _key(question, agent_id or who), time.time()
     with _lock:
         state = _load()
         mine = [i for i in state["items"] if i["key"] == key]
@@ -155,6 +155,17 @@ def decide(approval_id: str, yes: bool) -> bool:
     item["done"].set()
     events.emit("approval_done", approval=approval_id, who=item["who"], approved=bool(yes))
     return True
+
+
+def rename(old: str, new: str) -> None:
+    """An agent was renamed: its waiting cards show the new name (they're matched by its id, which stays)."""
+    with _lock:
+        state = _load()
+        changed = [i for i in state["items"] if i["who"] == old]
+        for item in changed:
+            item["who"] = new
+        if changed:
+            _save(state)
 
 
 def pending() -> list[dict]:

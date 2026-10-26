@@ -256,11 +256,42 @@ def memory() -> None:
     check("...and nothing doubled", search.recall("message").count("team message") == 3)
 
 
+def renaming() -> None:
+    from team import agents, approvals, events, messages, standing
+
+    folder = os.path.join(TMP, "rename")
+    os.makedirs(os.path.join(folder, "notebooks"))
+    messages.FOLDER = folder
+    standing.CONFIG_FILE = os.path.join(folder, "standing_agents.json")
+    standing.NOTEBOOKS, standing.STATE_FILE = os.path.join(folder, "notebooks"), os.path.join(folder, "state.json")
+    agents.STATE_FILE, approvals.STATE_FILE = os.path.join(folder, "agents.json"), os.path.join(folder, "approvals.json")
+    with open(standing.CONFIG_FILE, "w", encoding="utf-8") as f:
+        json.dump({"_about": "x", "Chef": {"role": "Cook", "instructions": "Cook."},
+                   "Planner": {"role": "Plans", "instructions": "Ask the Chef for meals."}}, f)
+    with open(standing.notebook_path("Chef"), "w", encoding="utf-8") as f:
+        f.write("Allergic to nuts.\n")
+    with open(standing.STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump({"ran": ["Chef|0|07:30|2026-10-26"]}, f)
+    emit, events.emit = events.emit, lambda kind, **d: {}
+    try:
+        chef = agents.Agent("Chef", "Cook", "Cook.", {"kind": "standing"})
+        agents._agents[chef.id] = chef
+        result = agents.rename_agent("chef", "Bruno")
+        check("rename moves the definition, notebook and state",
+              list(standing.definitions()) == ["Bruno", "Planner"] and "nuts" in standing.notebook("Bruno")
+              and agents.find("Bruno") is chef and "Bruno|0|07:30|2026-10-26" in standing._state()["ran"])
+        check("...and says which agents still mention the old name", "Planner" in result)
+        check("a name that's taken is refused", "already called" in agents.rename_agent("Bruno", "Planner"))
+    finally:
+        events.emit = emit
+        agents._agents.pop(chef.id, None)
+
+
 if __name__ == "__main__":
     os.environ.pop("JARVIS_QUIET_HOURS", None)
     for name, run in [("Imports", imports), ("Speaker", speaker), ("Keepalive", keepalive),
                       ("Listening", listening), ("Messenger, approvals, quiet hours", messenger_and_approvals),
-                      ("Health check", health), ("Memory", memory)]:
+                      ("Health check", health), ("Memory", memory), ("Renaming", renaming)]:
         section(name, run)
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n{'All checks passed.' if not failures else f'{len(failures)} failed: ' + '; '.join(failures)}", flush=True)

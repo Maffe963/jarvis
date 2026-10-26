@@ -84,6 +84,39 @@ def definition(name: str) -> dict:
     return definitions().get(name, {})
 
 
+def rename(old: str, new: str) -> list[str]:
+    """Move a standing agent to a new name everywhere its name is a key: its definition in standing_agents.json
+    (same place in the file), its notebook, and its schedule and inbox state. Returns the other agents whose
+    instructions still mention the old name (worth updating by hand)."""
+    with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+        config = json.load(f)
+    if old not in config:
+        raise ValueError(f"{old} isn't in standing_agents.json")
+    _write(CONFIG_FILE, json.dumps({new if k == old else k: v for k, v in config.items()}, indent=2,
+                                   ensure_ascii=False) + "\n")
+    with _lock:
+        before, after = notebook_path(old), notebook_path(new)
+        text = notebook(old)
+        if text and not os.path.exists(after):
+            _write(after, text.rstrip() + f"\n- [{date.today():%Y-%m-%d}] The user renamed you from {old} to {new}.\n")
+            os.remove(before)
+    with _state_lock:
+        state = _state()
+        state["ran"] = [new + key[len(old):] if key.startswith(old + "|") else key for key in state.get("ran", [])]
+        seen = state.get("seen_emails", {})
+        if old in seen:
+            seen[new] = seen.pop(old)
+        for row in state.get("skipped", []):
+            if row.get("agent") == old:
+                row["agent"] = new
+        _save_state(state)
+    if old in _pending_seen:
+        _pending_seen[new] = _pending_seen.pop(old)
+    mention = re.compile(rf"\b{re.escape(old)}\b", re.I)
+    return [name for name, spec in config.items() if name != old and not name.startswith("_") and isinstance(spec, dict)
+            and mention.search(spec.get("instructions", "") + " " + spec.get("role", ""))]
+
+
 def _state() -> dict:
     try:
         with open(STATE_FILE, "r", encoding="utf-8") as f:

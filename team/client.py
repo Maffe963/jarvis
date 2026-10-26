@@ -222,6 +222,16 @@ def stop_agent(agent: str) -> str:
     return call("stop_agent", agent=agent)
 
 
+def rename_agent(agent: str, new_name: str) -> str:
+    return call("rename_agent", agent=agent, new_name=new_name)
+
+
+def confirmation(name: str, inputs: dict) -> str | None:
+    if name == "rename_agent":
+        return f"Rename {inputs.get('agent', 'that agent')} to {inputs.get('new_name', '')}?"
+    return None
+
+
 def restart_team() -> str:
     """The same as /restart team on Telegram: the service restarts, and every agent (specialists included) carries
     on where it was."""
@@ -332,6 +342,13 @@ TOOLS = [
         "input_schema": {"type": "object", "properties": {"agent": text}, "required": ["agent"]}
     },
     {
+        "name": "rename_agent",
+        "description": "Rename an agent (\"rename Chef to Bruno\", \"call the trade analyst Max\"). It keeps everything: "
+                       "notebook, history, schedule, Telegram topic, waiting approvals. Use the agent's current name "
+                       "or id, and the exact new name the user said.",
+        "input_schema": {"type": "object", "properties": {"agent": text, "new_name": text}, "required": ["agent", "new_name"]}
+    },
+    {
         "name": "restart_team",
         "description": "Restart the agent team (\"restart the team\", \"restart the agents\"), e.g. after an "
                        "update or when it seems stuck. Every agent, specialists included, carries on where it was: "
@@ -403,4 +420,4 @@ TOOL_MAP = {"create_agent": create_agent, "message_agent": message_agent, "stop_
             "team_status": team_status, "agent_result": agent_result, "team_messages": team_messages,
             "open_dashboard": open_dashboard, "set_dashboard_theme": set_dashboard_theme,
             "send_dashboard_link": send_dashboard_link, "restart_team": restart_team,
-            "start_specialists": start_specialists, "clear_finished": clear_finished, "health_check": health_check}
+            "start_specialists": start_specialists, "clear_finished": clear_finished, "rename_agent": rename_agent, "health_check": health_check}
