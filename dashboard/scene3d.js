@@ -1722,11 +1722,19 @@ export function createScene(container, hooks) {
     const group = theme.node(kind, colorFor(status), info);
     const pick = new THREE.Mesh(new THREE.SphereGeometry(group.userData.height * .62, 12, 8), new THREE.MeshBasicMaterial({ visible: false }));
     pick.userData.nodeId = id; group.add(pick);
-    const label = makeLabel(id); label.position.y = group.userData.height + .2; group.add(label);
+    let emblem = null;
+    if (kind === "agent" && hooks.jobLook) {   // what it does, at a glance, in every theme
+      const look = hooks.jobLook(info);
+      // a crisp HTML badge pinned to the middle of the agent's own shape (the 3D glow would wash a sprite out)
+      const div = document.createElement("div"); div.className = "emblem3d";
+      div.style.setProperty("--c", look.color); div.textContent = look.icon;
+      emblem = new CSS2DObject(div); emblem.position.y = group.userData.height * .5; group.add(emblem);
+    }
+    const label = makeLabel(id); label.position.y = group.userData.height + (emblem ? .55 : .2); group.add(label);
     const aura = kind === "agent" ? makeAura(group.userData.height, colorFor(status)) : null;
     if (aura) group.add(aura);
     scene.add(group);
-    nodes[id] = { group, pick, label, kind, status, info, aura, auraLevel: 0, spawnAt: kind === "agent" ? performance.now() : null, base: new THREE.Vector3() };
+    nodes[id] = { group, pick, label, kind, status, info, aura, emblem, auraLevel: 0, spawnAt: kind === "agent" ? performance.now() : null, base: new THREE.Vector3() };
     if (kind === "agent") {
       const line = makeLink(id); links[id] = line; scene.add(line);
     }
@@ -1781,7 +1789,7 @@ export function createScene(container, hooks) {
     const n = nodes[id]; if (!n) return;
     const name = n.kind === "agent" ? n.info.name : n.kind === "jarvis" ? hooks.words().jarvis : hooks.words().user;
     const sub = n.kind === "agent" ? hooks.statusWord(n.status) : "";
-    const doing = n.kind === "agent" && !FINISHED.includes(n.status) ? (hooks.activityOf(id) || "") : "";
+    const doing = n.kind === "agent" && ACTIVE.includes(n.status) ? (hooks.activityOf(id) || "") : "";
     const icon = themeKey === "village" && n.kind === "agent"
       ? ({ starting: "🧳", working: "🔨", waiting: "💤", "needs you": "❗", done: "💰", stopped: "🏳️", failed: "💥" }[n.status] || "🔨") : "";
     const badge = themeKey === "village" && n.kind === "agent" ? hooks.roleIcon(n.info) : "";
@@ -1789,10 +1797,11 @@ export function createScene(container, hooks) {
     const working = n.kind === "agent" && (n.status === "working" || n.status === "starting");
     n.label.element.classList.toggle("working", working);
     n.label.element.classList.toggle("idle", n.kind === "agent" && n.status === "waiting");
+    if (n.emblem) n.emblem.element.className = `emblem3d ${ACTIVE.includes(n.status) ? "busy" : FINISHED.includes(n.status) ? "done" : "idle"}`;
     n.label.element.innerHTML =
+      (doing ? `<div class="doing">${escapeHtml(doing.length > 34 ? doing.slice(0, 33) + "…" : doing)}</div>` : "") +
       `${icon ? `<div class="bubble">${icon}</div>` : ""}<div class="name">${star}${badge ? `<span class="badge">${badge}</span>` : ""}${escapeHtml(name)}</div>` +
-      (sub ? `<div class="state" style="--c:#${new THREE.Color(colorFor(n.status)).getHexString()}">${working ? '<span class="cog">⚙</span>' : ""}${escapeHtml(sub)}</div>` : "") +
-      (doing ? `<div class="doing">${escapeHtml(doing.length > 30 ? doing.slice(0, 29) + "…" : doing)}</div>` : "");
+      (sub ? `<div class="state" style="--c:#${new THREE.Color(colorFor(n.status)).getHexString()}">${working ? '<span class="cog">⚙</span>' : ""}${escapeHtml(sub)}</div>` : "");
   }
 
   function recolor(id) {
@@ -1818,7 +1827,7 @@ export function createScene(container, hooks) {
   // ---- building a theme ----
   function build(key) {
     if (scene) {
-      for (const n of Object.values(nodes)) n.label.element.remove();
+      for (const n of Object.values(nodes)) { n.label.element.remove(); n.emblem?.element.remove(); }
       for (const tag of labels.domElement.querySelectorAll(".msg3d")) tag.remove();
       scene.traverse(o => { o.geometry?.dispose(); (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m?.dispose()); });
     }
@@ -1899,7 +1908,7 @@ export function createScene(container, hooks) {
       updateLabel(id);
     }
     for (const id of Object.keys(nodes)) if (nodes[id].kind === "agent" && !agents[id]) {
-      scene.remove(nodes[id].group); nodes[id].label.element.remove(); scene.remove(links[id]); delete nodes[id]; delete links[id];
+      scene.remove(nodes[id].group); nodes[id].label.element.remove(); nodes[id].emblem?.element.remove(); scene.remove(links[id]); delete nodes[id]; delete links[id];
     }
     updateLabel("jarvis"); updateLabel("user");
     const pos = layout(); fitTo(pos);

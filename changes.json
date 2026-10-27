@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-10-26",
+      "title": "Agents show their job, what they're doing, and what's coming",
+      "detail": "On the dashboard map each agent now wears a badge for its job in its own colour (🍳 Chef, 📈 Trade Analyst, 🎯 Job Hunter, ✈️ Travel Planner, 🎬 Video Editor and so on) in every theme. While one works its badge pulses and a speech bubble above its name shows what it's doing right now; idle ones dim a little. Along the bottom of the map a timeline shows the next 24 hours of scheduled jobs as badges sliding towards \"now\", and a job lights up when it starts. Hover a badge on the timeline to see what it'll do."
+    },
+    {
+      "date": "2026-10-26",
       "title": "Rename your agents",
       "detail": "Say \"rename Chef to Bruno\" (by voice, phone or the dashboard) and Jarvis asks once, then renames the agent everywhere: it keeps its notebook, history, schedule, Telegram topic and any approvals waiting for you, and the dashboard shows the new name straight away. If another agent's instructions mention the old name, Jarvis tells you which one so you can update it."
     },
