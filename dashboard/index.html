@@ -1314,6 +1314,12 @@ function handle(e) {
         feed(e.status === "done" ? "res" : "warn", `${t} · ${a.info.name}`, `${T.statusWord(e.status)}${e.note ? ": " + e.note : ""}`, e.agent);
       render(); if (selected === e.agent) refreshDrawer(); break;
     }
+    case "renamed": {
+      const a = agents[e.agent]; if (!a) break;
+      a.info.name = e.name;
+      feed("act", `${t} · renamed`, `${e.old} is now ${e.name}`, e.agent);
+      render(); if (selected === e.agent) refreshDrawer(); break;
+    }
     case "activity": {
       const a = agents[e.agent]; if (!a) break;
       const verb = VERBS[e.tool] || e.tool.replace(/_/g, " ");

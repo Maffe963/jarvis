@@ -41,6 +41,7 @@ CALLS = {
     "agent_result": (agents.agent_result, ("agent",)),
     "team_messages": (agents.team_messages, ("agent", "limit", "updates")),
     "answer_approval": (agents.answer_approval, ("approval", "yes")),
+    "rename_agent": (agents.rename_agent, ("agent", "new_name")),
     "start_specialists": (agents.sync_standing, ()),
     "clear_finished": (agents.clear_finished, ()),
     "health_check": (lambda: health.check(), ()),

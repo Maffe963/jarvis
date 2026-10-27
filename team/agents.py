@@ -21,6 +21,7 @@ they never finish, keep a notebook, run on a schedule, and don't count towards M
 """
 import json
 import os
+import re
 import threading
 import time
 import uuid
@@ -771,3 +772,44 @@ def team_messages(agent: str = "", limit: int = 30, updates: bool = False) -> st
 
 def answer_approval(approval: str, yes: bool) -> bool:
     return approvals.decide(approval, yes)
+
+
+_rename_lock = threading.Lock()
+
+
+def rename_agent(agent: str, new_name: str) -> str:
+    """Give an agent a new name, keeping everything it has: its notebook, history, schedule, inbox state, helpers,
+    waiting approvals and Telegram topic. A standing agent's definition in standing_agents.json moves too."""
+    new = " ".join(str(new_name).split())
+    if not new or len(new) > 40 or not re.fullmatch(r"[\w][\w .'&-]*", new):
+        return "Names can be up to 40 letters, numbers, spaces and - ' . &."
+    with _rename_lock:
+        target = find(agent)
+        if target is None:
+            return f"No agent called '{agent}'. On the team: {', '.join(a.name for a in active()) or 'nobody'}."
+        old = target.name
+        if new == old:
+            return f"It's already called {old}."
+        clash = new.lower() in USER_IDS or any(a.name.lower() == new.lower() and a is not target for a in everyone()) \
+            or any(n.lower() == new.lower() and n != old for n in standing.definitions())
+        if clash:
+            return f"Something on the team is already called {new} (or it's reserved); pick another name."
+        stale = []
+        if target.kind == "standing":
+            try:
+                stale = standing.rename(old, new)
+            except (OSError, ValueError) as e:
+                return f"Couldn't rename {old}: {e}. Nothing was changed."
+        with _lock:
+            target.name = new
+            for helper in _agents.values():
+                if helper.parent == old:
+                    helper.parent = new
+        approvals.rename(old, new)
+        save()
+        events.emit("renamed", agent=target.id, old=old, name=new)
+    note = f"Renamed {old} to {new}: same notebook, history, schedule and Telegram topic."
+    if stale:
+        note += (f" {', '.join(stale)} still mention{'s' if len(stale) == 1 else ''} {old} in their instructions in "
+                 "standing_agents.json; change those by hand if they should say the new name.")
+    return note

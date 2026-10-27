@@ -245,7 +245,7 @@ def run_tool(name: str, inputs: dict, confirm=None, acknowledge=None, cancelled:
                 or lists.confirmation(name, inputs) or projects.confirmation(name, inputs)
                 or ui.confirmation(name, inputs) or phone.confirmation(name, inputs)
                 or gcal.confirmation(name, inputs) or updater.confirmation(name, inputs)
-                or browser.confirmation(name, inputs)
+                or browser.confirmation(name, inputs) or team_client.confirmation(name, inputs)
                 or needs_confirmation(name, inputs))
     if question:
         # The exact tool call, so an agent's parked approval only ever covers this action (team/approvals.py)
