@@ -123,7 +123,9 @@ def rename(old: str, new: str) -> list[str]:
             os.remove(before)
     with _state_lock:
         state = _state()
-        state["ran"] = [new + key[len(old):] if key.startswith(old + "|") else key for key in state.get("ran", [])]
+        # {"<name>|<job>|<time>|<date>": when it ran}: a dict, which the scheduler reads with .items()
+        state["ran"] = {(new + key[len(old):] if key.startswith(old + "|") else key): when
+                        for key, when in state.get("ran", {}).items()}
         seen = state.get("seen_emails", {})
         if old in seen:
             seen[new] = seen.pop(old)

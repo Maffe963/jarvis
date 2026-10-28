@@ -281,7 +281,7 @@ def renaming() -> None:
     with open(standing.notebook_path("Chef"), "w", encoding="utf-8") as f:
         f.write("Allergic to nuts.\n")
     with open(standing.STATE_FILE, "w", encoding="utf-8") as f:
-        json.dump({"ran": ["Chef|0|07:30|2026-10-26"]}, f)
+        json.dump({"ran": {"Chef|0|07:30|2026-10-26": "2026-10-26T07:30"}}, f)   # the shape the scheduler writes
     emit, events.emit = events.emit, lambda kind, **d: {}
     try:
         chef = agents.Agent("Chef", "Cook", "Cook.", {"kind": "standing"})
@@ -289,7 +289,10 @@ def renaming() -> None:
         result = agents.rename_agent("chef", "Bruno")
         check("rename moves the definition, notebook and state",
               list(standing.definitions()) == ["Bruno", "Planner"] and "nuts" in standing.notebook("Bruno")
-              and agents.find("Bruno") is chef and "Bruno|0|07:30|2026-10-26" in standing._state()["ran"])
+              and agents.find("Bruno") is chef
+              and standing._state()["ran"] == {"Bruno|0|07:30|2026-10-26": "2026-10-26T07:30"})
+        standing.due_jobs()   # the scheduler still reads the state after a rename (it once turned it into a list)
+        check("...and the scheduler can still read the schedule state", isinstance(standing._state()["ran"], dict))
         check("...and says which agents still mention the old name", "Planner" in result)
         check("...with its own file renamed", sorted(os.listdir(standing.AGENTS_DIR)) == ["_team.json", "bruno.json", "planner.json"])
         check("a name that's taken is refused", "already called" in agents.rename_agent("Bruno", "Planner"))
