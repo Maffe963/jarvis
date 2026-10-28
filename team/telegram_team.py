@@ -322,10 +322,7 @@ class TeamBot:
                            {"text": "No", "callback_data": f"ap:{e['approval']}:no"}]
             short, full = cards.card(e["who"], question, e.get("why", ""),
                                      "it lets this go in 3 days and tells them." if e.get("parked") else "it counts as a no.")
-            text = f"🔐 {short}
-
-" + full.split("
-", 1)[1]   # the short line first: it's what the notification shows
+            text = f"🔐 {short}\n\n" + full.split("\n", 1)[1]   # the short line first: it's what the notification shows
             sent = self.post(text, thread, quiet=not messenger.notify_now(e["who"], text, urgent=True),
                              reply_markup={"inline_keyboard": [buttons]})
             if sent:

@@ -41,13 +41,31 @@ def section(name: str, run) -> None:
 
 
 def imports() -> None:
+    import importlib
+    import pkgutil
+
     import main  # noqa: F401
     import team_service  # noqa: F401
     import tray  # noqa: F401
     from tools import registry
 
+    # every module, including the ones only loaded later (team/telegram_team.py once broke the team service at start)
+    broken = []
+    for folder in ("team", "tools", "voice", "memory", "dashboard"):
+        for found in pkgutil.iter_modules([os.path.join(ROOT, folder)]):
+            try:
+                importlib.import_module(f"{folder}.{found.name}")
+            except Exception as e:
+                broken.append(f"{folder}/{found.name}.py: {type(e).__name__}: {e}")
+    for name in ("brain", "keepalive", "orb", "launcher", "telegram_bot", "startup"):   # mcp_server needs its session's env
+        try:
+            importlib.import_module(name)
+        except Exception as e:
+            broken.append(f"{name}.py: {type(e).__name__}: {e}")
+    if broken:
+        print("\n".join(broken))
     names = [t["name"] for t in registry.TOOLS]
-    check("every module imports", True)
+    check("every module imports", not broken)
     check("every tool has a handler", not [n for n in names if n not in registry.TOOL_MAP])
     check("no tool is listed twice", len(names) == len(set(names)))
     with open(os.path.join(ROOT, "changes.json"), encoding="utf-8") as f:
