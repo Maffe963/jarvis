@@ -3,6 +3,21 @@
   "done": [
     {
       "date": "2026-10-28",
+      "title": "Made by your team: open the agents' work in the dashboard",
+      "detail": "Everything Jarvis and the agents make (notes, drafts, Word files, rendered videos, images, PDFs) is listed under Made by your team in the Now tab, newest first with who made it, and opens right there: notes formatted, videos you can scrub, Word files as text. Open on PC and Show in folder are one click, and a file path in the feed opens it too. Only those files can be opened, never anything else on the PC."
+    },
+    {
+      "date": "2026-10-28",
+      "title": "What everyone's doing",
+      "detail": "The Agents tab now starts with one row per agent: what it's on right now (or that it's waiting on you), what it finished today, and its next job. Click a row to talk to that agent."
+    },
+    {
+      "date": "2026-10-28",
+      "title": "Two new specialists: a Researcher and a Designer",
+      "detail": "The Researcher looks things up for you and the team properly: several searches, primary sources, cross-checked and dated, and a plain \"I'm not sure\" when they disagree. The Designer reviews how the dashboard looks, makes mockups you can open in a browser, and writes up the one you pick so it's ready to build. Rename them any time (\"rename Researcher to Yen\")."
+    },
+    {
+      "date": "2026-10-28",
       "title": "Cheaper models for routine jobs, Opus for hard ones",
       "detail": "Each scheduled job now has a depth: quick ones (Frank's daily recap, Danny's job searches, Turk's deal scans and price checks, Rusty's menu) run on Haiku, which uses much less of your plan; weekly reviews (Frank's trading, Reuben's portfolio) run on Opus with more thinking; everything else, and anything you ask an agent yourself, stays as it was. Jarvis picks a depth when it starts an agent or a background task, and \"use Opus\" or \"think hard about this\" gets you the deep one. Coders and the Reviewer always get Opus."
     },

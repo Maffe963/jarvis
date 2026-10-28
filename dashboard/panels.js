@@ -4,11 +4,11 @@
 // shown and refreshed at its own pace while it stays open.
 (() => {
   const VIEWS = [["feed", "Now"], ["agents", "Agents"], ["usage", "Usage"], ["system", "System"]];
-  const PARTS = { agents: ["tasks", "projects", "sessions"], usage: ["usage"], system: ["system", "memory", "changes"] };
-  const TITLES = { tasks: "Tasks", projects: "Projects", sessions: "Claude Code sessions", system: "PC", memory: "Memory",
-                   changes: "Changes" };
+  const PARTS = { agents: ["board", "tasks", "projects", "sessions"], usage: ["usage"], system: ["system", "memory", "changes"] };
+  const TITLES = { board: "What everyone's doing", tasks: "Tasks", projects: "Projects", sessions: "Claude Code sessions",
+                   system: "PC", memory: "Memory", changes: "Changes" };
   const OLD = { tasks: "agents", sessions: "agents", projects: "agents", memory: "system", changes: "system" };  // saved views from before
-  const REFRESH = { tasks: 5000, sessions: 8000, usage: 30000, projects: 30000, system: 3000, memory: 20000, changes: 60000 };
+  const REFRESH = { board: 5000, tasks: 5000, sessions: 8000, usage: 30000, projects: 30000, system: 3000, memory: 20000, changes: 60000 };
   const cache = {};   // part -> { data, at }: a part is refetched only when its own refresh time is up
   const aside = document.querySelector("aside"), nav = document.getElementById("views"), panel = document.getElementById("panel");
   let view = "feed", timer = null, wide = false;
@@ -43,6 +43,20 @@
 
   // ---------- views ----------
   const RENDER = {
+    board(d) {   // one row per agent: now · done today · waiting on you · next
+      if (!d.rows.length) return none("Nobody's on the team yet.");
+      const time = s => new Date(s).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      return `<table class="board"><tr><th>Agent</th><th>Now</th><th>Done today</th><th>Next</th></tr>${d.rows.map(r => {
+        const now = r.waiting.length ? `<span class="tag" style="--c:var(--bad)">waiting on you</span> <span class="meta">${esc(r.waiting.join(" · "))}</span>`
+          : r.now ? `<span class="dotc live" style="--c:${color(r.status)}"></span>${esc(r.now)}`
+          : `<span class="meta">${esc(PLAIN[r.status] || r.status)}</span>`;
+        const done = r.done_count ? `<b>${r.done_count}</b> <span class="meta">${r.done.map(j => `${j.ok ? "✓" : "⚠"} ${esc(j.job.replace(/^\(Scheduled job[^)]*\)\s*/, "").replace(/^Message from the user[^:]*:\s*/, "you: "))}`).join(" · ")}</span>`
+          : `<span class="meta">—</span>`;
+        const next = r.next ? `${esc(when(r.next.when))}<div class="meta">${esc(r.next.label)}</div>` : `<span class="meta">—</span>`;
+        return `<tr class="click" data-agent="${esc(r.id)}"><td><b>${r.kind === "standing" ? "★ " : ""}${esc(r.name)}</b></td>
+          <td class="clamp">${now}</td><td class="clamp">${done}</td><td>${next}</td></tr>`;
+      }).join("")}</table>`;
+    },
     changes(d) {
       const OUTCOME = { done: ["✅", "var(--good)"], failed: ["⚠️", "var(--bad)"], waiting: ["⏳", "var(--you)"], skipped: ["⏭", "var(--bad)"] };
       const day = s => new Date(s + "T12:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });

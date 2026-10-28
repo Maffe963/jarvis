@@ -423,7 +423,37 @@ def memory() -> dict:
                          "holdings": len(holdings) if isinstance(holdings, dict) else 0}}
 
 
-SECTIONS = {"tasks": tasks, "sessions": sessions, "projects": projects}  # these need the team's state
+def board(team: dict) -> dict:
+    """What's everyone doing: one row per agent on the team (specialists first): what it's on now, what it finished
+    today (from the run ledger), what's waiting on the user (its questions and approval cards), and its next job."""
+    from team import ledger
+
+    start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    done: dict[str, list] = {}
+    for e in ledger.since(time.time() - start):
+        if e.get("kind") == "finished" and e.get("t", 0) >= start and e.get("outcome") in ("ok", "failed"):
+            done.setdefault(e.get("agent", ""), []).append({"job": e.get("job", ""), "ok": e["outcome"] == "ok",
+                                                             "lane": e.get("lane", ""), "t": e.get("t", 0)})
+    waiting: dict[str, list] = {}
+    for a in team.get("approvals", []):
+        waiting.setdefault(a.get("who", ""), []).append(_first_sentence(a.get("question", ""), 80))
+    nxt: dict[str, dict] = {}
+    for j in standing.next_runs():
+        nxt.setdefault(j["agent"], {"when": j["when"], "label": _first_sentence(j["task"])})
+    rows = []
+    live = [a for a in team.get("agents", []) if a.get("status") not in ("done", "stopped", "failed") or a.get("kind") == "standing"]
+    for a in sorted(live, key=lambda a: (a.get("kind") != "standing", a.get("name", ""))):
+        if a.get("parent"):
+            continue  # a helper shows under its specialist's work
+        asks = waiting.get(a["name"], []) + (["a question for you"] if a.get("status") == "needs you" else [])
+        rows.append({"id": a["id"], "name": a["name"], "role": a.get("role", ""), "kind": a.get("kind", ""),
+                     "status": a.get("status", ""), "now": a.get("doing", "") if a.get("status") in BUSY else "",
+                     "done": done.get(a["name"], [])[-5:], "done_count": len(done.get(a["name"], [])),
+                     "waiting": asks, "next": nxt.get(a["name"])})
+    return {"rows": rows}
+
+
+SECTIONS = {"tasks": tasks, "sessions": sessions, "projects": projects, "board": board}  # these need the team's state
 PLAIN = {"usage": usage_report, "system": system, "memory": memory, "summary": summary, "changes": upkeep.overview}
 
 

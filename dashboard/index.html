@@ -213,6 +213,36 @@
   #legend b { color: var(--c); } #legend i { color: var(--muted); font-style: normal; }
   /* feed filters */
   #tabs { display: flex; gap: 4px; padding: 0 12px 6px; flex-wrap: wrap; }
+  /* Made by your team: the files Jarvis and the agents made, newest first; each opens in the viewer */
+  #made { margin: 8px 12px 0; border: var(--chip-border); border-radius: var(--item-radius, 8px); background: var(--item-bg); }
+  #made summary { cursor: pointer; padding: 7px 10px; font: var(--section-font); letter-spacing: .14em; color: var(--muted); }
+  #made-count { letter-spacing: 0; opacity: .8; margin-left: 4px; }
+  #made-list { max-height: 210px; overflow-y: auto; padding: 0 6px 6px; }
+  .made-row { display: flex; gap: 8px; align-items: center; padding: 5px 6px; border-radius: 6px; cursor: pointer; color: var(--item-text); }
+  .made-row:hover { background: var(--chip-bg); }
+  .made-row .ico { font: 16px "Segoe UI Emoji", "Apple Color Emoji", sans-serif; width: 22px; text-align: center; }
+  .made-row .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+  .made-row .meta { font-size: 11px; color: var(--item-meta); white-space: nowrap; }
+  .made-link { color: var(--accent); text-decoration: underline; cursor: pointer; }
+  body.wide #made { display: none; }
+  /* the viewer: a made file opened over the dashboard */
+  #viewer { position: fixed; inset: 0; z-index: 50; background: #000a; display: grid; place-items: center; padding: 3vh 3vw; }
+  #viewer[hidden] { display: none; }
+  #viewer .sheet { width: min(1100px, 100%); height: min(90vh, 100%); display: flex; flex-direction: column; background: var(--panel);
+                   border: var(--border); border-radius: 12px; box-shadow: 0 20px 60px #000c; overflow: hidden; }
+  #viewer header { display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: var(--border); }
+  #viewer header .grow { flex: 1; } #viewer header b { font-size: 15px; } #viewer .meta { font-size: 12px; color: var(--muted); }
+  #viewer header button { background: var(--chip-bg); border: var(--chip-border); color: var(--text, inherit); border-radius: 6px;
+                          padding: 4px 10px; cursor: pointer; font: inherit; font-size: 12.5px; }
+  #viewer-body { flex: 1; overflow: auto; padding: 16px 20px; color: var(--item-text, inherit); }
+  #viewer-body.fill { padding: 0; overflow: hidden; display: grid; place-items: center; background: #000; }
+  #viewer-body iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+  #viewer-body img, #viewer-body video { max-width: 100%; max-height: 100%; }
+  #viewer-body pre { white-space: pre-wrap; word-break: break-word; font: 13px/1.5 ui-monospace, Consolas, monospace; margin: 0; }
+  #viewer-body .md { font-size: 14.5px; line-height: 1.6; max-width: 760px; }
+  #viewer-body .md h1, #viewer-body .md h2, #viewer-body .md h3 { margin: 1em 0 .4em; line-height: 1.25; }
+  #viewer-body .md code { background: var(--chip-bg); padding: 1px 5px; border-radius: 4px; }
+  @media (max-width: 600px) { #viewer { padding: 0; } #viewer .sheet { height: 100%; border-radius: 0; } #viewer-folder { display: none; } }
   #tabs button { padding: 3px 10px; font: 600 12px var(--font); background: var(--chip-bg); color: var(--muted); border: var(--chip-border);
                  box-shadow: none; border-radius: var(--chip-radius); }
   #tabs button.on { background: var(--accent); color: var(--accent-text); }
@@ -249,6 +279,9 @@
   #panel .part-title { margin: 22px 0 2px; padding-bottom: 4px; font: var(--section-font); font-size: 13px; letter-spacing: .16em;
                        color: var(--accent); border-bottom: 1px solid var(--line); text-transform: uppercase; }
   #panel section:first-of-type .part-title { margin-top: 4px; }
+  #panel table.board td { vertical-align: top; padding-top: 6px; padding-bottom: 6px; }
+  #panel table.board tr.click { cursor: pointer; } #panel table.board tr.click:hover td { background: var(--chip-bg); }
+  #panel table.board td.clamp { max-width: 260px; }
   #panel .tag.click { cursor: pointer; font-size: 11.5px; padding: 2px 9px; } #panel .tag.click:hover { filter: brightness(1.15); }
   #panel .dotc { width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 6px var(--c); flex: none; }
   #panel .live { animation: pulse 1.4s ease-in-out infinite; }
@@ -616,6 +649,7 @@
     <nav id="views"></nav>
     <div id="approvals"></div>
     <div id="view-feed">
+      <details id="made" hidden><summary>MADE BY YOUR TEAM <span id="made-count"></span></summary><div id="made-list"></div></details>
       <h2 id="feed-title">ACTIVITY</h2>
       <div id="tabs"></div>
       <div id="feed"></div>
@@ -629,6 +663,15 @@
   <input type="text" id="cmd" autocomplete="off">
   <button id="send">Send</button>
 </footer>
+<div id="viewer" hidden role="dialog" aria-modal="true" aria-labelledby="viewer-name">
+  <div class="sheet">
+    <header><div><b id="viewer-name"></b><div class="meta" id="viewer-meta"></div></div>
+      <span class="grow"></span><button id="viewer-open" title="Open it in its own app on this PC">Open on PC</button>
+      <button id="viewer-folder" title="Show it in File Explorer">Show in folder</button>
+      <button id="viewer-close" aria-label="Close">✕</button></header>
+    <div id="viewer-body"></div>
+  </div>
+</div>
 <div id="dropzone"><div>Drop files to send them to Jarvis</div></div>
 <div id="tip"></div>
 <div id="ctx"></div>
@@ -694,7 +737,7 @@ const JOB_LOOKS = [[/video|film|footage|clip/i, "🎬", "#a66cff"], [/chef|cook|
   [/trad|futures|market/i, "📈", "#2ecc71"], [/portfolio|invest|stock/i, "💼", "#4aa3ff"],
   [/travel|flight|trip|hotel/i, "✈️", "#1dd1a1"], [/real estate|property|airbnb|section 8/i, "🏠", "#e67e22"],
   [/job|career|resume|hunt/i, "🎯", "#ff5e57"], [/ghost|email|mail|reply|writ/i, "✍️", "#f6c445"],
-  [/code|coder|develop|engineer/i, "💻", "#00cec9"], [/review/i, "🔍", "#74b9ff"], [/research|find|search/i, "🔎", "#b18cff"]];
+  [/design|mockup|visual/i, "🎨", "#ff6b9d"], [/code|coder|develop|engineer/i, "💻", "#00cec9"], [/review/i, "🔍", "#74b9ff"], [/research|find|search/i, "🔎", "#b18cff"]];
 function jobLook(info) {
   const text = `${info.name} ${info.role || ""}`, hit = JOB_LOOKS.find(([re]) => re.test(text));
   if (hit) return { icon: hit[1], color: hit[2] };
@@ -1273,7 +1316,7 @@ function feed(cls, meta, text, agentId) {
   d.className = "item " + cls; d.dataset.agent = agentId || ""; d.dataset.cat = CATEGORY[cls] || "work"; d.dataset.key = key;
   const long = full.length > 320, color = agentId && agents[agentId] ? T.status[agents[agentId].info.status] : "";
   d.innerHTML = `<div class="meta">${color ? `<span class="who-dot" style="--c:${color}"></span>` : ""}${esc(meta)}</div>` +
-                `<span class="txt">${esc(long ? full.slice(0, 300) + "…" : full)}</span>` + (long ? ` <a href="#" class="more">show more</a>` : "");
+                `<span class="txt">${window.jarvisMade ? jarvisMade.link(long ? full.slice(0, 300) + "…" : full) : esc(long ? full.slice(0, 300) + "…" : full)}</span>` + (long ? ` <a href="#" class="more">show more</a>` : "");
   if (long) d.querySelector(".more").onclick = ev => {
     ev.preventDefault(); const open = ev.target.textContent === "show less";
     d.querySelector(".txt").textContent = open ? full.slice(0, 300) + "…" : full;
@@ -1489,6 +1532,94 @@ function attacher() {
 const cmdFiles = attacher(), dmFiles = attacher();
 const cmd = document.getElementById("cmd");
 cmdFiles.mount(document.getElementById("cmd-files"), document.getElementById("cmd-pick"), cmd);
+
+// ---------- Made by your team: the files Jarvis and the agents made, opened in place (tools/made.py) ----------
+window.jarvisMade = (() => {
+  const box = document.getElementById("made"), list = document.getElementById("made-list"), viewer = document.getElementById("viewer");
+  const ICON = { text: "📝", page: "🌐", pdf: "📕", doc: "📄", image: "🖼️", video: "🎬", audio: "🎵", file: "📦" };
+  let items = [], byPath = new Map(), shown = null;
+  const url = (route, it) => `${route}?id=${encodeURIComponent(it.id)}&token=${encodeURIComponent(TOKEN)}`;
+  const ago = t => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? "just now" : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
+  const size = n => n > 1e6 ? (n / 1e6).toFixed(1) + " MB" : n > 1e3 ? Math.round(n / 1e3) + " KB" : n + " B";
+  function md(text) {   // a little Markdown: headings, bold, italics, code, lists, links (everything escaped first)
+    return esc(text.replace(/\r\n?/g, "\n")).split(/\n{2,}/).map(block => {   // Windows files end lines in \r\n
+      const h = block.match(/^(#{1,3}) (.*)/);
+      if (h) return `<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`;
+      if (/^\s*([-*]|\d+\.) /.test(block)) return `<ul>${block.split(/\n/).map(l => `<li>${inline(l.replace(/^\s*([-*]|\d+\.) /, ""))}</li>`).join("")}</ul>`;
+      return `<p>${inline(block).replace(/\n/g, "<br>")}</p>`;
+    }).join("");
+  }
+  const inline = s => s.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+    .replace(/\*([^*]+)\*/g, "<i>$1</i>").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  function draw() {
+    box.hidden = !items.length;
+    document.getElementById("made-count").textContent = items.length ? `· ${items.length}` : "";
+    list.innerHTML = items.map(it => `<div class="made-row" data-id="${esc(it.id)}" title="${esc(it.path)}"><span class="ico">${ICON[it.kind] || "📦"}</span>
+      <span class="nm">${esc(it.name)}</span><span class="meta">${esc(it.who)} · ${ago(it.t)}</span></div>`).join("");
+  }
+  async function load() {
+    try {
+      items = (await fetch(`/made?token=${encodeURIComponent(TOKEN)}`).then(r => r.json())).items || [];
+      byPath = new Map(items.map(it => [it.path.toLowerCase(), it]));
+      draw(); relink();
+    } catch (e) {}
+  }
+  function link(text) {   // feed text, escaped, with any made file's path turned into a link that opens it here
+    let html = esc(text);
+    for (const it of items) {
+      const p = esc(it.path), i = html.toLowerCase().indexOf(p.toLowerCase());
+      if (i >= 0) html = html.slice(0, i) + `<a class="made-link" data-id="${esc(it.id)}">${html.slice(i, i + p.length)}</a>` + html.slice(i + p.length);
+    }
+    return html;
+  }
+  function relink() {   // files that were logged after their message reached the feed
+    for (const el of document.querySelectorAll("#feed .item .txt")) {
+      if (el.querySelector(".made-link") || !items.some(it => el.textContent.toLowerCase().includes(it.path.toLowerCase()))) continue;
+      el.innerHTML = link(el.textContent);
+    }
+  }
+  async function open(id) {
+    const it = items.find(x => x.id === id); if (!it) return;
+    shown = it;
+    document.getElementById("viewer-name").textContent = it.name;
+    document.getElementById("viewer-meta").textContent = `${it.who} · ${ago(it.t)} · ${size(it.size)} · ${it.path}`;
+    const body = document.getElementById("viewer-body");
+    body.className = ["image", "video", "audio", "pdf", "page"].includes(it.kind) ? "fill" : "";
+    body.innerHTML = '<div class="meta">Opening…</div>';
+    viewer.hidden = false;
+    const src = url("/made/file", it);
+    if (it.kind === "image") body.innerHTML = `<img src="${src}" alt="${esc(it.name)}">`;
+    else if (it.kind === "video") body.innerHTML = `<video src="${src}" controls autoplay></video>`;
+    else if (it.kind === "audio") body.innerHTML = `<audio src="${src}" controls autoplay></audio>`;
+    else if (it.kind === "pdf") body.innerHTML = `<iframe src="${src}"></iframe>`;
+    else if (it.kind === "page") body.innerHTML = `<iframe sandbox src="${src}"></iframe>`;
+    else {
+      try {
+        const r = await fetch(it.kind === "doc" ? url("/made/text", it) : src), text = await r.text();
+        if (shown !== it) return;
+        if (!r.ok) throw new Error(text);
+        body.innerHTML = /\.md$/i.test(it.name) ? `<div class="md">${md(text)}</div>` : `<pre>${esc(text.length > 400000 ? text.slice(0, 400000) + "\n…" : text)}</pre>`;
+      } catch (e) { body.innerHTML = `<div class="meta">Couldn't open it here (${esc(e.message)}). Try Open on PC.</div>`; }
+    }
+  }
+  function close() {
+    viewer.hidden = true; shown = null;
+    document.getElementById("viewer-body").innerHTML = "";   // stops a playing video
+  }
+  const pc = how => shown && fetch(`/made/open?token=${encodeURIComponent(TOKEN)}`, { method: "POST",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: shown.id, how }) });
+  list.addEventListener("click", ev => { const row = ev.target.closest(".made-row"); if (row) open(row.dataset.id); });
+  document.getElementById("feed").addEventListener("click", ev => {
+    const a = ev.target.closest(".made-link"); if (a) { ev.preventDefault(); ev.stopPropagation(); open(a.dataset.id); }
+  }, true);
+  document.getElementById("viewer-close").onclick = close;
+  document.getElementById("viewer-open").onclick = () => pc("open");
+  document.getElementById("viewer-folder").onclick = () => pc("folder");
+  viewer.addEventListener("click", ev => { if (ev.target === viewer) close(); });
+  document.addEventListener("keydown", ev => { if (ev.key === "Escape" && !viewer.hidden) { ev.stopPropagation(); close(); } }, true);
+  load(); setInterval(load, 30e3);
+  return { link, open, reload: load };
+})();
 
 // ---------- the timeline: the next 24 hours of scheduled jobs along the bottom of the map ----------
 window.jarvisTimeline = (() => {
