@@ -358,7 +358,7 @@ TOOLS = [
     {
         "name": "start_specialists",
         "description": "Bring back any standing specialists that were stopped (with their notes and Telegram "
-                       "topics), and start any newly added to standing_agents.json.",
+                       "topics), and start any newly added to agents/.",
         "input_schema": {"type": "object", "properties": {}, "required": []}
     },
     {

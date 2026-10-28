@@ -16,7 +16,7 @@ Coders are agents just for programming (team/coding.py): each works in its own c
 branch, runs the repository's checks, and opens a pull request; the Reviewer reviews pull requests and merges the
 good ones into the main branch.
 
-Standing agents (team/standing.py, defined in standing_agents.json) are specialists that stay on the team for good:
+Standing agents (team/standing.py, defined in agents/, one file each) are specialists that stay on the team for good:
 they never finish, keep a notebook, run on a schedule, and don't count towards MAX_AGENTS.
 """
 import json
@@ -523,7 +523,7 @@ def _run_standing(agent: "Agent", resumed: bool) -> None:
 
 
 def sync_standing() -> str:
-    """Start the standing agents defined in standing_agents.json that aren't running, and keep the running ones'
+    """Start the standing agents defined in agents/ that aren't running, and keep the running ones'
     roles up to date. Returns what changed."""
     started, stopped = [], []
     for name, spec in standing.definitions().items():
@@ -541,7 +541,7 @@ def sync_standing() -> str:
             continue
         result = create_agent(name, spec.get("role", ""), spec.get("instructions", ""), kind="standing")
         started.append(name if result.startswith("Created") else f"{name} ({result})")
-    for agent in active():  # turned off in standing_agents.json while running
+    for agent in active():  # turned off in agents/ while running
         if agent.kind == "standing" and agent.name not in standing.definitions():
             stop_agent(agent.id)
             stopped.append(agent.name)
@@ -665,7 +665,7 @@ def restore() -> int:
             if item.get("ending") and agent.status not in FINISHED:  # stopped or finished just before a restart
                 agent.status = "done" if agent.result else "stopped"
             if agent.kind == "standing" and agent.name not in standing.definitions() and agent.status not in FINISHED:
-                agent.status = "stopped"  # removed from standing_agents.json, or "enabled": false
+                agent.status = "stopped"  # removed from agents/, or "enabled": false
             if agent.status not in FINISHED:
                 resumed.append(agent)
     for agent in resumed:
@@ -779,7 +779,7 @@ _rename_lock = threading.Lock()
 
 def rename_agent(agent: str, new_name: str) -> str:
     """Give an agent a new name, keeping everything it has: its notebook, history, schedule, inbox state, helpers,
-    waiting approvals and Telegram topic. A standing agent's definition in standing_agents.json moves too."""
+    waiting approvals and Telegram topic. A standing agent's set-up file (agents/<name>.json) moves too."""
     new = " ".join(str(new_name).split())
     if not new or len(new) > 40 or not re.fullmatch(r"[\w][\w .'&-]*", new):
         return "Names can be up to 40 letters, numbers, spaces and - ' . &."
@@ -811,5 +811,5 @@ def rename_agent(agent: str, new_name: str) -> str:
     note = f"Renamed {old} to {new}: same notebook, history, schedule and Telegram topic."
     if stale:
         note += (f" {', '.join(stale)} still mention{'s' if len(stale) == 1 else ''} {old} in their instructions in "
-                 "standing_agents.json; change those by hand if they should say the new name.")
+                 "agents/; change those by hand if they should say the new name.")
     return note

@@ -98,7 +98,7 @@ a pull request; the Reviewer reads it, runs the checks, comments, and merges it 
 merges the team's own pull requests, never with failing checks or conflicts). Set `JARVIS_AGENT_MERGE=ask` to
 approve each merge from your phone first. From Telegram: `/code repo | task`.
 
-**Standing agents:** specialists that stay on the team for good, defined in `standing_agents.json`. They never
+**Standing agents:** specialists that stay on the team for good, defined in `agents/` (one file per agent, e.g. `agents/rusty.json`). They never
 finish: each message or scheduled job is a new piece of work, and between jobs nothing runs, so they cost nothing
 while idle. Each keeps a notebook (`memory/team/notebooks/`) as its long-term memory, has its own Telegram topic to
 chat in, and doesn't count towards the 5-agent limit. Talk to one in its topic, or through Jarvis ("tell my Trade
@@ -137,7 +137,7 @@ Specialists only ping you when something needs you: a question, a Yes/No approva
 report with something worth telling you (a check that finds nothing stays silent). Everything else (agents talking
 to each other, status changes) still shows in the group and on the dashboard, but arrives silently.
 
-Change instructions or schedules in `standing_agents.json`, then send `/restart team`. Set `"enabled": false` to turn
+Change an agent's instructions or schedule in its own file in `agents/`, then send `/restart team`. Set `"enabled": false` to turn
 one off. `/stop` in an agent's topic pauses it until the team restarts. They give information and analysis, not
 financial, legal or tax advice.
 

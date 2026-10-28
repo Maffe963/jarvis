@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-10-28",
+      "title": "One file per agent",
+      "detail": "The specialists' set-up is now one file each in the agents folder (agents/rusty.json and so on) instead of one big standing_agents.json, so editing one agent can't break the others, and a file that's mid-edit or has a mistake in it keeps working from its last good copy. Add an agent by adding a file; rename one by asking Jarvis."
+    },
+    {
+      "date": "2026-10-28",
       "title": "A Spending Tracker on the team",
       "detail": "A new specialist keeps track of what you spend. Download a statement (CSV) from your bank or card website and tell it where it is, send it receipts or screenshots, or just tell it (\"$14 on lunch\"). It sorts everything into categories and learns your corrections, never counts paying off a card as spending, skips anything already imported, tracks monthly budgets, compares months, and finds subscriptions with what each costs a year. It never signs in to your bank or moves money."
     },

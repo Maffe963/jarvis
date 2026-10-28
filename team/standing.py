@@ -1,4 +1,4 @@
-"""Standing agents: specialists that stay on Jarvis's team for good (defined in standing_agents.json).
+"""Standing agents: specialists that stay on Jarvis's team for good (defined in agents/, one file each: team/agentfiles.py).
 
 Unlike task agents they never finish. Each message (from you, Jarvis, a teammate, or its schedule) is a new job;
 between jobs no Claude Code process runs, so they cost nothing while idle. Each keeps a notebook
@@ -33,10 +33,11 @@ import urllib.request
 from datetime import date, datetime, timedelta
 from email.header import decode_header, make_header
 
-from team import approvals, messages, spending, video
+from team import agentfiles, approvals, messages, spending, video
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CONFIG_FILE = os.path.join(ROOT, "standing_agents.json")
+AGENTS_DIR = agentfiles.FOLDER  # agents/<name>.json, one per agent
+CONFIG_FILE = os.path.join(ROOT, "standing_agents.json")  # the old single file: read only if agents/ isn't there
 NOTEBOOKS = os.path.join(messages.FOLDER, "notebooks")
 STATE_FILE = os.path.join(messages.FOLDER, "standing_state.json")  # schedule runs, emails already seen
 PORTFOLIO_FILE = os.path.join(messages.FOLDER, "portfolio.json")
@@ -70,16 +71,30 @@ def _slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "agent"
 
 
-def definitions() -> dict:
-    """{name: spec} for the enabled standing agents."""
+_reported: set[str] = set()  # set-up problems already printed (definitions() is read every few seconds)
+
+
+def config() -> dict:
+    """Every agent's set-up, enabled or not, plus "_about": from agents/ (one file each), else the old single file."""
+    if os.path.isdir(AGENTS_DIR):
+        found, problems = agentfiles.read(AGENTS_DIR)
+        for problem in set(problems) - _reported:
+            print(f"[team] agent set-up: {problem} (using its last good copy)")
+        _reported.clear(); _reported.update(problems)
+        return found
     try:
         with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-            found = json.load(f)
+            return json.load(f)
     except (FileNotFoundError, json.JSONDecodeError) as e:
         if not isinstance(e, FileNotFoundError):
             print(f"[team] standing_agents.json isn't valid JSON: {e}")
         return {}
-    return {name: spec for name, spec in found.items() if not name.startswith("_") and spec.get("enabled", True)}
+
+
+def definitions() -> dict:
+    """{name: spec} for the enabled standing agents."""
+    return {name: spec for name, spec in config().items()
+            if not name.startswith("_") and isinstance(spec, dict) and spec.get("enabled", True)}
 
 
 def definition(name: str) -> dict:
@@ -87,15 +102,19 @@ def definition(name: str) -> dict:
 
 
 def rename(old: str, new: str) -> list[str]:
-    """Move a standing agent to a new name everywhere its name is a key: its definition in standing_agents.json
-    (same place in the file), its notebook, and its schedule and inbox state. Returns the other agents whose
-    instructions still mention the old name (worth updating by hand)."""
-    with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-        config = json.load(f)
-    if old not in config:
-        raise ValueError(f"{old} isn't in standing_agents.json")
-    _write(CONFIG_FILE, json.dumps({new if k == old else k: v for k, v in config.items()}, indent=2,
-                                   ensure_ascii=False) + "\n")
+    """Move a standing agent to a new name everywhere its name is a key: its set-up (agents/<name>.json, same place
+    in the order), its notebook, and its schedule and inbox state. Returns the other agents whose instructions still
+    mention the old name (worth updating by hand)."""
+    current = config()
+    if old not in current:
+        raise ValueError(f"{old} isn't one of the standing agents")
+    renamed = {new if k == old else k: v for k, v in current.items()}
+    if os.path.isdir(AGENTS_DIR):
+        agentfiles.write(renamed, AGENTS_DIR)
+        if agentfiles.path(old, AGENTS_DIR) != agentfiles.path(new, AGENTS_DIR):
+            agentfiles.remove(old, AGENTS_DIR)
+    else:
+        _write(CONFIG_FILE, json.dumps(renamed, indent=2, ensure_ascii=False) + "\n")
     with _lock:
         before, after = notebook_path(old), notebook_path(new)
         text = notebook(old)
@@ -115,7 +134,7 @@ def rename(old: str, new: str) -> list[str]:
     if old in _pending_seen:
         _pending_seen[new] = _pending_seen.pop(old)
     mention = re.compile(rf"\b{re.escape(old)}\b", re.I)
-    return [name for name, spec in config.items() if name != old and not name.startswith("_") and isinstance(spec, dict)
+    return [name for name, spec in current.items() if name != old and not name.startswith("_") and isinstance(spec, dict)
             and mention.search(spec.get("instructions", "") + " " + spec.get("role", ""))]
 
 

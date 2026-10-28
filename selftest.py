@@ -262,12 +262,13 @@ def renaming() -> None:
     folder = os.path.join(TMP, "rename")
     os.makedirs(os.path.join(folder, "notebooks"))
     messages.FOLDER = folder
-    standing.CONFIG_FILE = os.path.join(folder, "standing_agents.json")
+    standing.AGENTS_DIR = os.path.join(folder, "agents")
     standing.NOTEBOOKS, standing.STATE_FILE = os.path.join(folder, "notebooks"), os.path.join(folder, "state.json")
     agents.STATE_FILE, approvals.STATE_FILE = os.path.join(folder, "agents.json"), os.path.join(folder, "approvals.json")
-    with open(standing.CONFIG_FILE, "w", encoding="utf-8") as f:
-        json.dump({"_about": "x", "Chef": {"role": "Cook", "instructions": "Cook."},
-                   "Planner": {"role": "Plans", "instructions": "Ask the Chef for meals."}}, f)
+    from team import agentfiles
+
+    agentfiles.write({"_about": "x", "Chef": {"role": "Cook", "instructions": "Cook."},
+                      "Planner": {"role": "Plans", "instructions": "Ask the Chef for meals."}}, standing.AGENTS_DIR)
     with open(standing.notebook_path("Chef"), "w", encoding="utf-8") as f:
         f.write("Allergic to nuts.\n")
     with open(standing.STATE_FILE, "w", encoding="utf-8") as f:
@@ -281,6 +282,7 @@ def renaming() -> None:
               list(standing.definitions()) == ["Bruno", "Planner"] and "nuts" in standing.notebook("Bruno")
               and agents.find("Bruno") is chef and "Bruno|0|07:30|2026-10-26" in standing._state()["ran"])
         check("...and says which agents still mention the old name", "Planner" in result)
+        check("...with its own file renamed", sorted(os.listdir(standing.AGENTS_DIR)) == ["_team.json", "bruno.json", "planner.json"])
         check("a name that's taken is refused", "already called" in agents.rename_agent("Bruno", "Planner"))
     finally:
         events.emit = emit
