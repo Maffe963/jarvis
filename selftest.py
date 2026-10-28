@@ -362,12 +362,115 @@ def claude_code_crash() -> None:
         session.close()
 
 
+def documents_prices_downloads() -> None:
+    import io as io_
+    import urllib.request
+
+    import docx as word
+    import pymupdf
+    from PIL import Image, ImageDraw
+
+    from team import standing, video
+    from tools import files, watch
+
+    folder = os.path.join(TMP, "documents")
+    os.makedirs(folder)
+    allowed, files.is_allowed = files.is_allowed, lambda p: True
+    try:
+        text_pdf, scan_pdf, word_doc = (os.path.join(folder, n) for n in ("statement.pdf", "scan.pdf", "lease.docx"))
+        doc = pymupdf.open()
+        doc.new_page().insert_text((72, 72), "Statement total $123.45 for October")
+        doc.new_page().insert_text((72, 72), "Page two: Netflix 15.49")
+        doc.save(text_pdf)
+        picture = Image.new("RGB", (600, 300), "white")
+        ImageDraw.Draw(picture).text((20, 20), "a scanned receipt", fill="black")
+        buffer = io_.BytesIO()
+        picture.save(buffer, format="PNG")
+        scan = pymupdf.open()
+        scan.new_page().insert_image(pymupdf.Rect(0, 0, 600, 300), stream=buffer.getvalue())
+        scan.save(scan_pdf)
+        lease = word.Document()
+        lease.add_paragraph("Monthly rent is $1,800.")
+        table = lease.add_table(rows=1, cols=2)
+        table.rows[0].cells[0].text, table.rows[0].cells[1].text = "Deposit", "$1,800"
+        lease.save(word_doc)
+        check("read_file reads a PDF's text", "$123.45" in files.read_file(text_pdf) and "Netflix" in files.read_file(text_pdf))
+        check("...and only the pages asked for", "Netflix" in video.view_file(text_pdf, "2")
+              and "$123.45" not in video.view_file(text_pdf, "2"))
+        shown = video.view_file(scan_pdf)
+        check("a scanned PDF is shown as pictures of its pages", isinstance(shown, list)
+              and any(b.get("type") == "image" for b in shown) and "pictures" in files.read_file(scan_pdf))
+        lease_text = files.read_file(word_doc)
+        check("a Word document's paragraphs and tables are read", "$1,800." in lease_text and "Deposit | $1,800" in lease_text)
+        old = os.path.join(folder, "old.doc")
+        open(old, "wb").write(b"\xd0\xcf\x11\xe0old word")
+        check("an old .doc says what to do", ".docx" in files.read_file(old))
+    finally:
+        files.is_allowed = allowed
+
+    class Reply(io_.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    yahoo = json.dumps({"chart": {"result": [{"timestamp": [1790000000 + n * 86400 for n in range(40)],
+                                              "indicators": {"quote": [{"close": [100.0 + n for n in range(39)] + [None]}]}}]}})
+    stooq = "Date,Open,High,Low,Close\n2026-10-01,1,1,1,50\n2026-10-02,1,1,1,51\n"
+    real_open = urllib.request.urlopen
+    try:
+        urllib.request.urlopen = lambda req, timeout=0: Reply((yahoo if "yahoo" in req.full_url else stooq).encode())
+        check("prices come from Yahoo (a gap in the data skipped)", standing._prices("SPY")["close"] == 138.0)
+
+        def yahoo_down(req, timeout=0):
+            if "yahoo" in req.full_url:
+                raise OSError("down")
+            return Reply(stooq.encode())
+        urllib.request.urlopen = yahoo_down
+        check("...and from Stooq when Yahoo fails", standing._prices("SPY")["close"] == 51.0)
+    finally:
+        urllib.request.urlopen = real_open
+
+    import yt_dlp
+    from yt_dlp.utils import DownloadError
+
+    attempts = []
+
+    class FakeYDL:
+        def __init__(self, options):
+            self.options = options
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def extract_info(self, url, download):
+            attempts.append(self.options["writesubtitles"])
+            if self.options["writesubtitles"]:
+                raise DownloadError("Unable to download video subtitles for 'en': HTTP Error 429: Too Many Requests")
+            open(self.options["outtmpl"].replace("%(ext)s", "mp4"), "wb").write(b"video")
+            return {"title": "t", "duration": 30}
+
+    real_ydl, real_downloads = yt_dlp.YoutubeDL, watch.DOWNLOADS
+    yt_dlp.YoutubeDL, watch.DOWNLOADS = FakeYDL, os.path.join(TMP, "downloads")
+    try:
+        got, meta, captions = watch._download("https://youtube.com/watch?v=selftest")
+        check("refused captions: the video is still downloaded, without them",
+              attempts == [True, False] and os.path.isfile(got) and captions is None)
+    finally:
+        yt_dlp.YoutubeDL, watch.DOWNLOADS = real_ydl, real_downloads
+
+
 if __name__ == "__main__":
     os.environ.pop("JARVIS_QUIET_HOURS", None)
     for name, run in [("Imports", imports), ("Speaker", speaker), ("Keepalive", keepalive),
                       ("Listening", listening), ("Messenger, approvals, quiet hours", messenger_and_approvals),
                       ("Health check", health), ("Memory", memory), ("Renaming", renaming),
-                      ("Spending ledger", spending_ledger), ("Claude Code crash", claude_code_crash)]:
+                      ("Spending ledger", spending_ledger), ("Claude Code crash", claude_code_crash),
+                      ("Documents, prices, downloads", documents_prices_downloads)]:
         section(name, run)
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n{'All checks passed.' if not failures else f'{len(failures)} failed: ' + '; '.join(failures)}", flush=True)

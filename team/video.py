@@ -294,11 +294,33 @@ def _text(path: str) -> str | None:
     return text
 
 
-def view_file(path: str) -> list | str:
-    """What any agent sees of a file: an image (the picture), a video (frames across it) or plain text (its text),
-    for the view_file tool."""
+def view_file(path: str, pages: str = "") -> list | str:
+    """What any agent sees of a file: an image (the picture), a video (frames across it), a PDF or Word document
+    (its text, or pictures of the pages when a PDF is a scan; `pages` picks some), or plain text, for the view_file
+    tool."""
+    from tools import documents
+
     src = _source(path)
     lower = src.lower()
+    if lower.endswith(".pdf"):
+        try:
+            text, scanned, count = documents.pdf(src, pages)
+            if not scanned:
+                return f"{os.path.basename(src)} ({count} page(s)):\n\n{text}"
+            shots = documents.pdf_images(src, pages)
+        except ValueError as e:
+            return f"Couldn't read {os.path.basename(src)}: {e}."
+        except Exception as e:
+            return f"Couldn't read {os.path.basename(src)} ({type(e).__name__}: {e}). It may be damaged."
+        more = f" (pages {shots[0][0]}-{shots[-1][0]} of {count}; ask for others with pages)" if count > len(shots) else ""
+        blocks: list = [{"type": "text", "text": f"{os.path.basename(src)} is scanned (pictures of pages, no "
+                                                  f"text), so here are the pages to read{more}."}]
+        for n, jpeg in shots:
+            blocks += _image(jpeg, f"Page {n}:")
+        return blocks
+    document = documents.text_of(src)  # Word (and an explanation for old .doc files)
+    if document is not None:
+        return document
     if not lower.endswith(IMAGE_EXTS + VIDEO_EXTS + (".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg")):
         text = _text(src)
         if text is not None:
@@ -322,8 +344,8 @@ def view_file(path: str) -> list | str:
     except Exception:
         info = {"video": None}
     if not info["video"]:
-        return (f"{os.path.basename(src)} isn't an image, video or plain text file, so I can't show it (PDFs and "
-                "Word documents aren't supported yet).")
+        return (f"{os.path.basename(src)} isn't an image, video, PDF, Word document or plain text file, so I can't "
+                "show it.")
     duration = info["duration"]
     count = 1 if duration < 1 else 6
     times = [duration * (n + .5) / count for n in range(count)]

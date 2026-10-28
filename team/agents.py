@@ -251,7 +251,7 @@ class Agent:
             from team import video
 
             try:
-                return video.view_file(inputs.get("path", ""))
+                return video.view_file(inputs.get("path", ""), str(inputs.get("pages") or ""))
             except Exception as e:  # not allowed, missing, unreadable: tell the agent
                 return f"Couldn't show that: {e}"
 
@@ -292,9 +292,12 @@ class Agent:
             "team": ({"name": "team", "description": "Who else is on the team and what they're doing.",
                       "input_schema": {"type": "object", "properties": {}, "required": []}}, team_list),
             "view_file": ({"name": "view_file", "description": "Open a file the user sent or any file on the PC: "
-                           "see an image (screenshot, photo), frames from across a video, or read a plain text "
-                           "file (notes, CSV, JSON, logs, code).",
-                           "input_schema": {"type": "object", "properties": {"path": text},
+                           "see an image (screenshot, photo), frames from across a video, read a PDF or Word "
+                           "document (a scanned PDF shows as pictures of its pages), or a plain text file (notes, "
+                           "CSV, JSON, logs, code).",
+                           "input_schema": {"type": "object", "properties": {
+                               "path": text, "pages": {"type": "string", "description": "PDFs only: e.g. 2, 1-3 or "
+                                                       "1,4 (default all; scans show 6 at a time)"}},
                                             "required": ["path"]}}, view_file),
         } | ({
             "review_verdict": ({"name": "review_verdict", "description": "Give a teammate your review: approved or "
