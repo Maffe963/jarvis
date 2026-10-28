@@ -2,7 +2,7 @@
 import json
 import threading
 
-from tools import (attention, background, browser, desktop, facts, finder, gcal, lists, messaging, monitors, phone, projects, reminders,
+from tools import (attention, background, browser, desktop, documents, facts, finder, gcal, lists, messaging, monitors, phone, projects, reminders,
                    spotify, ui, updater, voice_settings, watch, watchers, weather)
 from tools.files import (grant_folder_access, list_files, list_folder_access, read_file,
                          revoke_folder_access, write_file)
@@ -100,7 +100,7 @@ TOOLS = [
             "required": ["id_or_text"]
         }
     }
-] + attention.TOOLS + memory_search.TOOLS + finder.TOOLS + messaging.TOOLS + weather.TOOLS + lists.TOOLS + desktop.TOOLS + projects.TOOLS + voice_settings.TOOLS + monitors.TOOLS + ui.TOOLS + facts.TOOLS + phone.TOOLS + spotify.TOOLS + gcal.TOOLS + updater.TOOLS + watchers.TOOLS + background.TOOLS + browser.TOOLS + watch.TOOLS + team_client.TOOLS + SYSTEM_TOOLS
+] + attention.TOOLS + documents.TOOLS + memory_search.TOOLS + finder.TOOLS + messaging.TOOLS + weather.TOOLS + lists.TOOLS + desktop.TOOLS + projects.TOOLS + voice_settings.TOOLS + monitors.TOOLS + ui.TOOLS + facts.TOOLS + phone.TOOLS + spotify.TOOLS + gcal.TOOLS + updater.TOOLS + watchers.TOOLS + background.TOOLS + browser.TOOLS + watch.TOOLS + team_client.TOOLS + SYSTEM_TOOLS
 
 TOOL_MAP = {
     "web_search": web_search,
@@ -114,6 +114,7 @@ TOOL_MAP = {
     "list_reminders": reminders.list_reminders,
     "cancel_reminder": reminders.cancel_reminder,
     **attention.TOOL_MAP,
+    **documents.TOOL_MAP,
     **memory_search.TOOL_MAP,
     **finder.TOOL_MAP,
     **weather.TOOL_MAP,
@@ -183,6 +184,7 @@ def ack_phrase(name: str, inputs: dict) -> str:
         "clear_list": lambda: "deleting that list",
         "set_clipboard": lambda: "copying that",
         "look_at_screen": lambda: "taking a look",
+        "view_file": lambda: "taking a look",
         "run_project_command": lambda: f"running {inputs.get('command', 'that')}",
         "grant_folder_access": lambda: "granting that access",
         "revoke_folder_access": lambda: "removing that access",

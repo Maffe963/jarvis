@@ -549,16 +549,40 @@ def _holdings() -> dict:
                            "after it's deleted)") from None
 
 
-def _prices(symbol: str) -> dict:
-    """Latest close and the closes ~1 week, 1 month, year start and 1 year ago (Stooq; free, no key)."""
+def _daily_closes(symbol: str) -> list[tuple[date, float]]:
+    """About a year of daily closes, oldest first: Yahoo Finance's chart data (free, no key), or Stooq if Yahoo
+    fails (Stooq now often answers with a bot check instead of prices)."""
+    ticker = re.sub(r"^([A-Za-z]+)\.([A-Za-z])$", r"\1-\2", symbol.strip()).upper()  # BRK.B -> BRK-B
+    problems = []
+    try:
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(ticker)}?range=13mo&interval=1d"
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=20) as resp:
+            result = (json.loads(resp.read()).get("chart") or {}).get("result") or []
+        if result:
+            stamps, closes = result[0].get("timestamp") or [], result[0]["indicators"]["quote"][0].get("close") or []
+            found = [(datetime.fromtimestamp(t).date(), float(c)) for t, c in zip(stamps, closes) if c is not None]
+            if found:
+                return found
+        problems.append("Yahoo had no prices")
+    except Exception as e:
+        problems.append(f"Yahoo: {e}")
     start = (date.today() - timedelta(days=380)).strftime("%Y%m%d")
     stooq = symbol.lower() if "." in symbol else f"{symbol.lower()}.us"
     url = f"https://stooq.com/q/d/l/?s={urllib.parse.quote(stooq)}&i=d&d1={start}"
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "jarvis"}), timeout=20) as resp:
-        rows = [r for r in csv.DictReader(io.StringIO(resp.read().decode("utf-8", "replace"))) if r.get("Close")]
-    if not rows:
-        raise RuntimeError(f"no prices for {symbol}")
-    closes = [(date.fromisoformat(r["Date"]), float(r["Close"])) for r in rows]
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "jarvis"}), timeout=20) as resp:
+            rows = [r for r in csv.DictReader(io.StringIO(resp.read().decode("utf-8", "replace"))) if r.get("Close")]
+        if rows:
+            return [(date.fromisoformat(r["Date"]), float(r["Close"])) for r in rows]
+        problems.append("Stooq had no prices")
+    except Exception as e:
+        problems.append(f"Stooq: {e}")
+    raise RuntimeError(f"no prices for {symbol} ({'; '.join(problems)})")
+
+
+def _prices(symbol: str) -> dict:
+    """Latest close and the closes ~1 week, 1 month, year start and 1 year ago."""
+    closes = _daily_closes(symbol)
 
     def on_or_before(day: date) -> float | None:
         earlier = [c for d, c in closes if d <= day]

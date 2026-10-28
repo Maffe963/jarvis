@@ -737,7 +737,7 @@ const JOB_LOOKS = [[/video|film|footage|clip/i, "🎬", "#a66cff"], [/chef|cook|
   [/trad|futures|market/i, "📈", "#2ecc71"], [/portfolio|invest|stock/i, "💼", "#4aa3ff"],
   [/travel|flight|trip|hotel/i, "✈️", "#1dd1a1"], [/real estate|property|airbnb|section 8/i, "🏠", "#e67e22"],
   [/job|career|resume|hunt/i, "🎯", "#ff5e57"], [/ghost|email|mail|reply|writ/i, "✍️", "#f6c445"],
-  [/design|mockup|visual/i, "🎨", "#ff6b9d"], [/code|coder|develop|engineer/i, "💻", "#00cec9"], [/review/i, "🔍", "#74b9ff"], [/research|find|search/i, "🔎", "#b18cff"]];
+  [/health|doctor|medical|blood|prescription/i, "🩺", "#ff7675"], [/design|mockup|visual/i, "🎨", "#ff6b9d"], [/code|coder|develop|engineer/i, "💻", "#00cec9"], [/review/i, "🔍", "#74b9ff"], [/research|find|search/i, "🔎", "#b18cff"]];
 function jobLook(info) {
   const text = `${info.name} ${info.role || ""}`, hit = JOB_LOOKS.find(([re]) => re.test(text));
   if (hit) return { icon: hit[1], color: hit[2] };

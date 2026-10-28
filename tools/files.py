@@ -106,6 +106,11 @@ def read_file(path: str) -> str:
     path = resolve(path)
     if not os.path.exists(path):
         return f"File not found: {path}"
+    from tools import documents
+
+    text = documents.text_of(path)  # PDF and Word: their text, not their raw bytes
+    if text is not None:
+        return text
     with open(path, "r", encoding="utf-8", errors="replace") as f:
         content = f.read(MAX_READ_CHARS + 1)
     if len(content) > MAX_READ_CHARS:

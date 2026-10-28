@@ -45,7 +45,9 @@ PROMPT = """You are {name}, an AI agent on a small team led by Jarvis, the user'
 Your role: {role}
 
 Teammates right now: {team}. You can talk to them with send_message (address them by name), and to Jarvis
-(who passes things on to the user) with to="jarvis". Use ask_user only for decisions that really need the user.
+with to="jarvis". The user sees your messages to Jarvis and your final result themselves (in your Telegram topic
+and on the dashboard, and Jarvis reads them out), so write those for the user directly; never ask Jarvis to
+forward or "send the user" something. Use ask_user only for decisions that really need the user.
 Work on your own with your tools; you can't use the screen, mouse, keyboard or apps, and you can't email or
 message people. Keep messages to teammates short and useful (findings, hand-offs, questions). When your part is
 complete, call finish with your final result: complete and well organised, plain text (no ** or #). After you
@@ -74,7 +76,8 @@ SCHEDULED_REPLAY = 4  # turns replayed for a scheduled job (its notebook carries
 STANDING_PROMPT = """You are {name}, one of the user's standing specialists on a team led by Jarvis, the user's
 personal assistant. You stay on the team for good: each message (from the user, from Jarvis, from a teammate, or a
 scheduled job) is a new job. Do it, reply, and wait for the next one. Your replies are posted in your own Telegram
-topic, so write for a phone: plain text (no ** or #), short paragraphs, lists where they help.
+topic, so write for a phone: plain text (no ** or #), short paragraphs, lists where they help. That reply is
+what the user reads: write it to them, never ask Jarvis to pass it on.
 Your role: {role}
 
 Your instructions:
@@ -257,7 +260,7 @@ class Agent:
             from team import video
 
             try:
-                return video.view_file(inputs.get("path", ""))
+                return video.view_file(inputs.get("path", ""), str(inputs.get("pages") or ""))
             except Exception as e:  # not allowed, missing, unreadable: tell the agent
                 return f"Couldn't show that: {e}"
 
@@ -298,9 +301,12 @@ class Agent:
             "team": ({"name": "team", "description": "Who else is on the team and what they're doing.",
                       "input_schema": {"type": "object", "properties": {}, "required": []}}, team_list),
             "view_file": ({"name": "view_file", "description": "Open a file the user sent or any file on the PC: "
-                           "see an image (screenshot, photo), frames from across a video, or read a plain text "
-                           "file (notes, CSV, JSON, logs, code).",
-                           "input_schema": {"type": "object", "properties": {"path": text},
+                           "see an image (screenshot, photo), frames from across a video, read a PDF or Word "
+                           "document (a scanned PDF shows as pictures of its pages), or a plain text file (notes, "
+                           "CSV, JSON, logs, code).",
+                           "input_schema": {"type": "object", "properties": {
+                               "path": text, "pages": {"type": "string", "description": "PDFs only: e.g. 2, 1-3 or "
+                                                       "1,4 (default all; scans show 6 at a time)"}},
                                             "required": ["path"]}}, view_file),
         } | ({
             "review_verdict": ({"name": "review_verdict", "description": "Give a teammate your review: approved or "

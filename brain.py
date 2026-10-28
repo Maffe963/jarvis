@@ -1,4 +1,5 @@
 import atexit
+import collections
 import json
 import os
 import queue
@@ -236,7 +237,7 @@ class ClaudeCodeSession:
         ]
         self._proc = None
         self._events: queue.Queue = queue.Queue()
-        self._stderr: list[str] = []
+        self._stderr: collections.deque[str] = collections.deque(maxlen=40)
         self._fresh = True  # next message is the first this process sees
         self._turns = 0     # turns this process has had (its context grows with each)
         self._context = 0   # tokens the last step read (its whole conversation so far)
@@ -263,26 +264,34 @@ class ClaudeCodeSession:
             text=True, encoding="utf-8", errors="replace", env=env, cwd=workdir, bufsize=1,
         )
         self._events = queue.Queue()
-        self._stderr = []
+        self._stderr = collections.deque(maxlen=40)  # the last lines only: a long session mustn't grow this forever
         self._fresh = True
         self._turns = 0
         self._context = 0
-        proc, events = self._proc, self._events
+        proc, events, errors = self._proc, self._events, self._stderr
+
+        def pump_stderr():
+            for line in proc.stderr:
+                errors.append(line)
 
         def pump_stdout():
             for line in proc.stdout:
                 try:
                     events.put(json.loads(line))
                 except json.JSONDecodeError:
-                    pass
-            events.put(None)  # process ended
+                    if line.strip():
+                        errors.append(line)  # Claude Code prints some errors as plain text here
+            # It ended. Wait for its last error lines and exit code, so the reason isn't lost to a race.
+            stderr_reader.join(2)
+            try:
+                errors.append(f"(exit code {proc.wait(timeout=2)})")
+            except subprocess.TimeoutExpired:
+                pass
+            events.put(None)
 
-        def pump_stderr():
-            for line in proc.stderr:
-                self._stderr.append(line)
-
+        stderr_reader = threading.Thread(target=pump_stderr, daemon=True)
+        stderr_reader.start()
         threading.Thread(target=pump_stdout, daemon=True).start()
-        threading.Thread(target=pump_stderr, daemon=True).start()
 
     def warm_up(self) -> None:
         if self._proc is None or self._proc.poll() is not None:
@@ -403,7 +412,7 @@ class ClaudeCodeSession:
                 continue
             alive = time.monotonic()
             if event is None:
-                detail = "".join(self._stderr).strip() or "Claude Code exited."
+                detail = "Claude Code exited: " + ("".join(self._stderr).strip() or "(no reason given)")
                 self._proc = None
                 raise _error_for(detail)
             if on_text and event.get("type") == "stream_event":
@@ -435,7 +444,13 @@ def _error_for(detail: str) -> BackendError:
         return BackendError("Claude Code isn't signed in, sir. Run claude in a terminal and use slash login.")
     if "limit" in lowered:
         return BackendError("I've hit the subscription's usage limit, sir. It should reset soon.")
-    return BackendError("Claude Code returned an error, sir. The details are on screen.", retry=True)
+    if "overloaded" in lowered or "529" in lowered:
+        return BackendError("Claude is overloaded right now, sir. Please try again in a minute.", retry=True)
+    if "prompt is too long" in lowered or "context" in lowered and "exceed" in lowered:
+        return BackendError("That conversation got too long for Claude, sir. Starting fresh should fix it.",
+                            retry=True)
+    # The detail is printed above, so it's in jarvis.log or the team's service.log.
+    return BackendError("Claude Code stopped unexpectedly, sir. The reason is in the log.", retry=True)
 
 
 def _build_prompt(history: list[dict]) -> str:

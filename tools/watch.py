@@ -59,6 +59,7 @@ def _clean_old() -> None:
 def _download(url: str) -> tuple[str, dict, str | None]:
     """(the video file, {title, uploader, duration, url}, its English captions file or None), reusing a recent one."""
     import yt_dlp
+    from yt_dlp.utils import DownloadError
 
     os.makedirs(DOWNLOADS, exist_ok=True)
     key = hashlib.sha1(url.strip().encode()).hexdigest()[:16]
@@ -85,8 +86,11 @@ def _download(url: str) -> tuple[str, dict, str | None]:
         "noplaylist": True,
         "writesubtitles": True,
         "writeautomaticsub": True,
-        "subtitleslangs": ["en", "en-US", "en-GB", "en-orig"],
+        # Few languages and a pause between them: each is a separate request, and YouTube answers too many with
+        # 429 Too Many Requests (then the video is fetched without captions; the audio can be transcribed instead)
+        "subtitleslangs": ["en", "en-orig"],
         "subtitlesformat": "vtt",
+        "sleep_interval_subtitles": 1,
         "match_filter": short_enough,
         # YouTube needs a JavaScript runtime to unlock its formats: Deno or Node.js, whichever is installed
         "js_runtimes": {"deno": {}, "node": {}},
@@ -94,8 +98,15 @@ def _download(url: str) -> tuple[str, dict, str | None]:
         "no_warnings": True,
         "noprogress": True,
     }
-    with yt_dlp.YoutubeDL(options) as ydl:
-        info = ydl.extract_info(url, download=True)
+    try:
+        with yt_dlp.YoutubeDL(options) as ydl:
+            info = ydl.extract_info(url, download=True)
+    except DownloadError as e:
+        if not re.search(r"(?i)subtitle|429|too many requests", str(e)):
+            raise
+        options.update(writesubtitles=False, writeautomaticsub=False)  # the captions were refused: just the video
+        with yt_dlp.YoutubeDL(options) as ydl:
+            info = ydl.extract_info(url, download=True)
     if not info:
         raise RuntimeError("couldn't get that video")
     files_ = [p for p in glob.glob(os.path.join(DOWNLOADS, f"{key}.*")) if not p.endswith((".json", ".vtt", ".part"))]
