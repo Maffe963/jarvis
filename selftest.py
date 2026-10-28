@@ -341,12 +341,33 @@ def spending_ledger() -> None:
         files.is_allowed = allowed
 
 
+def claude_code_crash() -> None:
+    import brain
+
+    # A stand-in for Claude Code that prints its error as plain text (not JSON) and exits, like a real failure
+    fake = "import sys; sys.stdin.readline(); print('API Error: 529 overloaded_error', flush=True); sys.exit(3)"
+    session = brain.ClaudeCodeSession("test", set(), threading.Event(), label="selftest")
+    session._cmd = [sys.executable, "-c", fake, "--system-prompt", "test"]
+    printed = []
+    brain.print = lambda *a, **k: printed.append(" ".join(map(str, a)))  # type: ignore[attr-defined]
+    try:
+        session.ask([{"role": "user", "content": "hi"}], lambda q: False)
+        check("a crashed Claude Code is reported", False)
+    except brain.BackendError as e:
+        check("a crashed Claude Code's reason and exit code are kept", any(
+            "529 overloaded_error" in p and "exit code 3" in p for p in printed))
+        check("...and it's told in plain words", "overloaded" in str(e))
+    finally:
+        del brain.print  # back to the built-in
+        session.close()
+
+
 if __name__ == "__main__":
     os.environ.pop("JARVIS_QUIET_HOURS", None)
     for name, run in [("Imports", imports), ("Speaker", speaker), ("Keepalive", keepalive),
                       ("Listening", listening), ("Messenger, approvals, quiet hours", messenger_and_approvals),
                       ("Health check", health), ("Memory", memory), ("Renaming", renaming),
-                      ("Spending ledger", spending_ledger)]:
+                      ("Spending ledger", spending_ledger), ("Claude Code crash", claude_code_crash)]:
         section(name, run)
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n{'All checks passed.' if not failures else f'{len(failures)} failed: ' + '; '.join(failures)}", flush=True)

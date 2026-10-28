@@ -63,8 +63,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            pass  # the caller hung up (e.g. Jarvis restarting): nothing to do, and not worth a traceback
 
     def do_GET(self):
         url = urllib.parse.urlparse(self.path)

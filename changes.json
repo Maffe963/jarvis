@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-10-28",
+      "title": "Clearer messages when Claude fails, and agents talk to you directly",
+      "detail": "When Claude Code failed, the reason was usually lost and you'd hear \"the details are on screen\" (even for agents, which have no screen). Now the actual reason and exit code are written to the log, and you hear what happened in plain words when it's something known (Claude overloaded, a usage limit, a conversation that got too long). Agents also no longer end their messages with \"please send the user this\": they know you read their messages and results yourself. And the agent team's log no longer fills with harmless errors when Jarvis restarts mid-request."
+    },
+    {
+      "date": "2026-10-28",
       "title": "A Spending Tracker on the team",
       "detail": "A new specialist keeps track of what you spend. Download a statement (CSV) from your bank or card website and tell it where it is, send it receipts or screenshots, or just tell it (\"$14 on lunch\"). It sorts everything into categories and learns your corrections, never counts paying off a card as spending, skips anything already imported, tracks monthly budgets, compares months, and finds subscriptions with what each costs a year. It never signs in to your bank or moves money."
     },
