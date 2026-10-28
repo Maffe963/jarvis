@@ -495,6 +495,7 @@ def _run_standing(agent: "Agent", resumed: bool) -> None:
                 break
         job, began = _short(message or "", 80), time.time()
         ledger.add("started", agent=agent.name, job=job)
+        agent.job = job  # what it's on, for its approval cards' "Why" (team/cards.py)
         try:
             reply = _standing_turn(agent, message)
             ledger.add("finished", agent=agent.name, job=job, outcome="ok", seconds=round(time.time() - began))

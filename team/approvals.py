@@ -95,10 +95,21 @@ def request(question: str, who: str, agent_id: str = "") -> bool | str:
             return "The user said no (Skip) to exactly this recently. Don't do it, and don't ask again unless they bring it up."
         approval_id = "p" + uuid.uuid4().hex[:10]  # random: a card from before a lost file can never match a new one
         state["items"].append({"id": approval_id, "key": key, "who": who, "agent_id": agent_id,
-                               "question": question[:4000], "status": "waiting", "created": now})
+                               "question": question[:4000], "status": "waiting", "created": now, "why": _why(agent_id)})
         _save(state)
-    events.emit("approval", approval=approval_id, who=who, question=question, agent=agent_id, parked=True)
+    events.emit("approval", approval=approval_id, who=who, question=question, agent=agent_id, parked=True,
+                why=_why(agent_id))
     return PARKED.format(id=approval_id)
+
+
+def _why(agent_id: str) -> str:
+    """What the agent asking is working on: a standing agent's current job, else a task agent's task."""
+    from team import agents
+
+    agent = agents.find(agent_id) if agent_id else None
+    if agent is None:
+        return ""
+    return getattr(agent, "job", "") if agent.kind == "standing" else agent.task
 
 
 def details(approval_id: str) -> str:

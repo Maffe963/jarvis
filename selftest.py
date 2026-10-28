@@ -180,6 +180,15 @@ def messenger_and_approvals() -> None:
     finally:
         events.emit, agents.deliver, messenger.post = emit, deliver, None
 
+    from team import cards
+
+    short, full = cards.card("Saul", "Send an email to Mom saying hi?", "Check new emails", "it lets this go in 3 days.")
+    check("a card has a short line and What / Why / if you don't answer",
+          short == "Saul wants to: Send an email to Mom saying hi" and "What: Send an email" in full
+          and "Why: it's on its job \"Check new emails\"" in full and "If you don't answer" in full)
+    check("a card hides a labelled key but keeps a long link",
+          "[hidden]" in cards.card("X", "set token=abc123")[1] and "x" * 40 in cards.card("X", "open https://a.b/" + "x" * 40)[1])
+
     said = []
     attention.setup(said.append, None)
     attention.deliver("Sir, Chef says: dinner")

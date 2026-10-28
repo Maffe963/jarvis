@@ -21,7 +21,7 @@ import traceback
 import urllib.error
 import urllib.request
 
-from team import agents, approvals, events, messages, messenger
+from team import agents, approvals, cards, events, messages, messenger
 from telegram_bot import MAX_MESSAGE, TelegramAPI, _env, incoming_file, save_incoming
 
 STATE_FILE = os.path.join(messages.FOLDER, "telegram.json")  # the group, and which topic is whose
@@ -320,7 +320,12 @@ class TeamBot:
             else:
                 buttons = [{"text": "Yes", "callback_data": f"ap:{e['approval']}:yes"},
                            {"text": "No", "callback_data": f"ap:{e['approval']}:no"}]
-            text = f"🔐 {e['who']} wants your OK: {question}"
+            short, full = cards.card(e["who"], question, e.get("why", ""),
+                                     "it lets this go in 3 days and tells them." if e.get("parked") else "it counts as a no.")
+            text = f"🔐 {short}
+
+" + full.split("
+", 1)[1]   # the short line first: it's what the notification shows
             sent = self.post(text, thread, quiet=not messenger.notify_now(e["who"], text, urgent=True),
                              reply_markup={"inline_keyboard": [buttons]})
             if sent:
