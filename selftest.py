@@ -287,11 +287,66 @@ def renaming() -> None:
         agents._agents.pop(chef.id, None)
 
 
+def spending_ledger() -> None:
+    from datetime import date as day
+
+    from team import spending
+    from tools import files
+
+    folder = os.path.join(TMP, "spending")
+    os.makedirs(folder)
+    spending.LEDGER_FILE = os.path.join(folder, "spending.json")
+    allowed, files.is_allowed = files.is_allowed, lambda p: True
+    card, bank = os.path.join(folder, "card.csv"), os.path.join(folder, "checking.csv")
+    with open(card, "w", encoding="utf-8") as f:  # a card export: purchases negative, a payment positive
+        f.write("Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n"
+                "09/03/2026,09/04/2026,STARBUCKS STORE 1234,Food,Sale,-5.75,\n"
+                "09/03/2026,09/04/2026,STARBUCKS STORE 1234,Food,Sale,-5.75,\n"
+                "09/05/2026,09/05/2026,NETFLIX.COM,Bills,Sale,-15.49,\n"
+                "10/05/2026,10/05/2026,NETFLIX.COM,Bills,Sale,-15.49,\n"
+                "10/07/2026,10/08/2026,GLOWBERRY STUDIO,Shopping,Sale,-80.00,\n"
+                "10/09/2026,10/09/2026,AMAZON MKTPL*AB12CD,Shopping,Return,20.00,\n"
+                "10/10/2026,10/10/2026,AUTOMATIC PAYMENT - THANK,,Payment,400.00,\n")
+    with open(bank, "w", encoding="utf-8") as f:  # a bank export: separate debit and credit columns
+        f.write("Date,Description,Debit,Credit,Balance\n10/01/2026,WHOLE FOODS #10293,62.10,,900\n"
+                "10/02/2026,ACME CORP PAYROLL,,1500.00,2400\n")
+    try:
+        tools = {name: handler for name, (schema, handler) in spending.spending_tools(
+            None, lambda name, desc, props=None, req=None: {"name": name}, {"type": "string"}).items()}
+        first = tools["spend_import"]({"path": card, "account": "Card"})
+        check("a card statement imports, purchases read as spending", "Imported 7" in first
+              and "purchases negative" in first)
+        check("importing it again adds nothing", "Imported 0" in tools["spend_import"]({"path": card, "account": "Card"}))
+        check("a debit/credit bank statement imports", "Imported 2" in tools["spend_import"]({"path": bank}))
+        data = spending._load()
+        coffee = [t for t in data["transactions"] if "STARBUCKS" in t["merchant"]]
+        check("two real identical coffees on one day both count", len(coffee) == 2)
+        payment = next(t for t in data["transactions"] if "PAYMENT" in t["merchant"])
+        check("a card payment isn't spending", payment["category"] == "Transfers")
+        check("payroll is income", next(t for t in data["transactions"] if "PAYROLL" in t["merchant"])["category"] == "Income")
+        tools["spend_categorize"]({"merchant": "Glowberry Studio", "category": "Personal Care"})
+        tools["spend_add"]({"transactions": [{"date": "2026-10-11", "amount": "$30", "merchant": "Glowberry Studio #2"}]})
+        glow = [t for t in spending._load()["transactions"] if "GLOWBERRY" in t["merchant"].upper()]
+        check("a correction applies to past and future purchases", {t["category"] for t in glow} == {"Personal Care"})
+        tools["spend_budget"]({"category": "Personal Care", "monthly": 100})
+        october = spending.report(spending._load(), "2026-10", today=day(2026, 10, 31))
+        check("the month's total leaves out payments and income",   # 15.49 + 80 - 20 + 62.10 + 30
+              "Spent $167.59" in october and "Income: $1,500.00" in october)
+        check("going over a budget is flagged", "OVER by $10.00" in october)
+        subs = spending.recurring(spending._load()["transactions"], today=day(2026, 10, 20))
+        check("a monthly subscription is found", [s["merchant"] for s in subs] == ["NETFLIX.COM"]
+              and subs[0]["every"] == "monthly")
+        check("periods are understood", spending._period("last month", day(2026, 10, 15))[:2] == (day(2026, 9, 1), day(2026, 9, 30)))
+    finally:
+        files.is_allowed = allowed
+
+
 if __name__ == "__main__":
     os.environ.pop("JARVIS_QUIET_HOURS", None)
     for name, run in [("Imports", imports), ("Speaker", speaker), ("Keepalive", keepalive),
                       ("Listening", listening), ("Messenger, approvals, quiet hours", messenger_and_approvals),
-                      ("Health check", health), ("Memory", memory), ("Renaming", renaming)]:
+                      ("Health check", health), ("Memory", memory), ("Renaming", renaming),
+                      ("Spending ledger", spending_ledger)]:
         section(name, run)
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n{'All checks passed.' if not failures else f'{len(failures)} failed: ' + '; '.join(failures)}", flush=True)

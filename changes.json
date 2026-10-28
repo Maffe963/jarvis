@@ -2,6 +2,11 @@
   "_about": "What's changed in Jarvis and what's planned, shown in the dashboard's Changes tab and the 9am morning report. Update it with every change: add to 'done' (newest first) and move or add items in 'planned'.",
   "done": [
     {
+      "date": "2026-10-28",
+      "title": "A Spending Tracker on the team",
+      "detail": "A new specialist keeps track of what you spend. Download a statement (CSV) from your bank or card website and tell it where it is, send it receipts or screenshots, or just tell it (\"$14 on lunch\"). It sorts everything into categories and learns your corrections, never counts paying off a card as spending, skips anything already imported, tracks monthly budgets, compares months, and finds subscriptions with what each costs a year. It never signs in to your bank or moves money."
+    },
+    {
       "date": "2026-10-26",
       "title": "Rename your agents",
       "detail": "Say \"rename Chef to Bruno\" (by voice, phone or the dashboard) and Jarvis asks once, then renames the agent everywhere: it keeps its notebook, history, schedule, Telegram topic and any approvals waiting for you, and the dashboard shows the new name straight away. If another agent's instructions mention the old name, Jarvis tells you which one so you can update it."
