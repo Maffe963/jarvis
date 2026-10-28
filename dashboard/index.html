@@ -124,6 +124,23 @@
   .lbl3d .cog { display: inline-block; margin-right: 4px; animation: cog 1.8s linear infinite; font-family: "Segoe UI Symbol", sans-serif; }
   .lbl3d.working .name { box-shadow: 0 0 0 1.5px var(--accent), 0 0 12px var(--accent); }
   .lbl3d.idle { opacity: .72; }
+  /* an agent's job emblem, pinned to its shape on the map: pulses while it works, dims while it waits */
+  .emblem3d { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; pointer-events: none;
+              font: 18px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; background: #0b1020e0;
+              box-shadow: 0 0 0 2.5px var(--c), 0 0 14px var(--c); transition: opacity .4s, transform .4s; }
+  .emblem3d.idle { opacity: .85; transform: scale(.9); }
+  .emblem3d.done { opacity: .45; transform: scale(.8); filter: grayscale(.6); }
+  .emblem3d.busy { animation: emblem 1.6s ease-in-out infinite; }
+  @keyframes emblem { 50% { transform: scale(1.18); box-shadow: 0 0 0 3px var(--c), 0 0 26px 6px var(--c); } }
+  @media (prefers-reduced-motion: reduce) { .emblem3d.busy { animation: none; } }
+  @media (max-width: 600px) { .emblem3d { width: 26px; height: 26px; font-size: 14px; } }
+  /* a busy agent's current step: a speech bubble above its name */
+  .lbl3d .doing { position: relative; margin-bottom: 7px; padding: 3px 9px; border-radius: 9px; font-size: 12px; font-weight: 600;
+                  background: var(--accent); color: var(--accent-text); text-shadow: none; box-shadow: 0 2px 10px #0008;
+                  animation: say .35s ease-out; }
+  .lbl3d .doing::after { content: ""; position: absolute; left: 50%; bottom: -5px; margin-left: -5px; border: 5px solid transparent;
+                         border-bottom: 0; border-top-color: var(--accent); }
+  @keyframes say { from { opacity: 0; transform: translateY(4px) scale(.9); } }
   @keyframes cog { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .lbl3d .cog { animation: none; } }
   .lbl3d .bubble { display: inline-block; font-size: 18px; background: #fff; border: 2px solid #4a2c0a; border-radius: 50%;
@@ -172,6 +189,24 @@
   #legend h4 { margin: 0; font: var(--section-font); letter-spacing: .12em; color: var(--muted); cursor: pointer; display: flex;
                justify-content: space-between; gap: 14px; user-select: none; }
   #legend .rows { margin-top: 6px; }
+  /* the next 24 hours of scheduled jobs along the bottom of the map: an emblem per job, "now" at the left */
+  #timeline { position: absolute; left: 190px; right: 16px; bottom: 40px; height: 44px; z-index: 4; pointer-events: none; }
+  #timeline .track { position: absolute; left: 0; right: 0; top: 26px; height: 2px; border-radius: 2px;
+                     background: linear-gradient(90deg, var(--accent), transparent); opacity: .45; }
+  #timeline .tick { position: absolute; top: 31px; font-size: 10px; color: var(--muted); transform: translateX(-50%); white-space: nowrap; }
+  #timeline .tick::before { content: ""; position: absolute; left: 50%; top: -7px; width: 1px; height: 5px; background: var(--muted); opacity: .6; }
+  #timeline .now { position: absolute; top: 10px; height: 26px; width: 2px; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  #timeline .now::after { content: "now"; position: absolute; top: -12px; left: -8px; font-size: 9.5px; font-weight: 800; color: var(--accent);
+                          letter-spacing: .08em; text-transform: uppercase; }
+  #timeline .job { position: absolute; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%; display: grid; place-items: center;
+                   font: 12px "Segoe UI Emoji", "Apple Color Emoji", sans-serif; background: #0b1020e6; box-shadow: 0 0 0 2px var(--c), 0 0 10px var(--c);
+                   pointer-events: auto; cursor: default; transition: transform .2s; }
+  #timeline .job:hover { transform: scale(1.35); z-index: 2; }
+  #timeline .job.flash { animation: jobflash 1.4s ease-out 3; }
+  @keyframes jobflash { 0% { transform: scale(1); box-shadow: 0 0 0 2px var(--c), 0 0 10px var(--c); }
+                        30% { transform: scale(1.7); box-shadow: 0 0 0 3px var(--c), 0 0 28px 8px var(--c); } 100% { transform: scale(1); } }
+  body.wide #timeline { left: 190px; }
+  @media (max-width: 900px) { #timeline { display: none; } }
   #legend.closed .rows { display: none; }
   #legend .row { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
   #legend .sw { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--c); box-shadow: 0 0 6px var(--c); }
@@ -570,6 +605,7 @@
     <div id="scene3d"></div>
     <div id="roster"></div>
     <div id="legend"></div>
+    <div id="timeline" aria-label="Scheduled jobs, the next 24 hours"></div>
     <div id="hint">drag to orbit · scroll to zoom · click an agent · right-click for actions · 1-0 [ ] themes · L key · F expand · space spin · esc reset</div>
     <svg id="svg"></svg>
     <div class="empty" id="empty"></div>
@@ -650,6 +686,19 @@ const ROLE_ICONS = [[/research|find|search|scout/i, "🏹"], [/writ|draft|blurb|
                     [/code|build|dev|engineer/i, "🔨"], [/plan|strateg|lead|manag/i, "🗺️"], [/data|analy|number|stat/i, "📊"],
                     [/design|art|visual/i, "🎨"], [/email|mail|message|comm/i, "🕊️"]];
 const roleIcon = info => (ROLE_ICONS.find(([re]) => re.test(info.role + " " + info.name)) || [0, "⚔️"])[1];
+// What each agent looks like on the map and the timeline, from its name and role: an emblem for its job and its own
+// colour (the status colours stay as they are). First match wins, so "Video Editor" is a film reel, not a reviewer.
+const JOB_LOOKS = [[/video|film|footage|clip/i, "🎬", "#a66cff"], [/chef|cook|meal|food|recipe|menu/i, "🍳", "#ff9f43"],
+  [/trad|futures|market/i, "📈", "#2ecc71"], [/portfolio|invest|stock/i, "💼", "#4aa3ff"],
+  [/real estate|property|airbnb|section 8/i, "🏠", "#e67e22"], [/job|career|resume|hunt/i, "🎯", "#ff5e57"],
+  [/travel|flight|trip|hotel/i, "✈️", "#1dd1a1"], [/ghost|email|mail|reply|writ/i, "✍️", "#f6c445"],
+  [/code|coder|develop|engineer/i, "💻", "#00cec9"], [/review/i, "🔍", "#74b9ff"], [/research|find|search/i, "🔎", "#b18cff"]];
+function jobLook(info) {
+  const text = `${info.name} ${info.role || ""}`, hit = JOB_LOOKS.find(([re]) => re.test(text));
+  if (hit) return { icon: hit[1], color: hit[2] };
+  const hue = [...info.name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+  return { icon: "🤖", color: `hsl(${hue} 70% 60%)` };
+}
 const gearPoints = (r, teeth) => Array.from({ length: teeth * 4 }, (_, i) => {
   const a = (Math.floor(i / 4) + [0, .18, .45, .63][i % 4]) / teeth * Math.PI * 2, rad = i % 4 === 1 || i % 4 === 2 ? r : r * .84;
   return `${Math.cos(a) * rad},${Math.sin(a) * rad}`;
@@ -1034,7 +1083,7 @@ async function start3D() {
     if (!window.WebGLRenderingContext) throw new Error("no WebGL");
     const { createScene } = await import(`/scene3d.js?token=${encodeURIComponent(TOKEN)}`);
     scene3d = createScene(document.getElementById("scene3d"), {
-      theme: () => themeKey, words: () => T.words, statusWord: s => T.statusWord(s), roleIcon,
+      theme: () => themeKey, words: () => T.words, statusWord: s => T.statusWord(s), roleIcon, jobLook,
       activityOf: id => agents[id]?.activity || "",
       onHover: showTip, onSelect: id => openDrawer(id), onJarvis: () => document.getElementById("cmd").focus(),
       onUser: () => { const a = document.querySelector(".approval"); if (a) a.scrollIntoView({ behavior: "smooth" }); },
@@ -1310,6 +1359,7 @@ function handle(e) {
     case "status": {
       const a = agents[e.agent]; if (!a) break;
       a.info.status = e.status; if (e.note) a.activity = e.note;
+      if (e.status === "working") window.jarvisTimeline?.flash(a.info.name);
       if (["done", "failed", "needs you"].includes(e.status))
         feed(e.status === "done" ? "res" : "warn", `${t} · ${a.info.name}`, `${T.statusWord(e.status)}${e.note ? ": " + e.note : ""}`, e.agent);
       render(); if (selected === e.agent) refreshDrawer(); break;
@@ -1437,6 +1487,49 @@ function attacher() {
 const cmdFiles = attacher(), dmFiles = attacher();
 const cmd = document.getElementById("cmd");
 cmdFiles.mount(document.getElementById("cmd-files"), document.getElementById("cmd-pick"), cmd);
+
+// ---------- the timeline: the next 24 hours of scheduled jobs along the bottom of the map ----------
+window.jarvisTimeline = (() => {
+  const el = document.getElementById("timeline"), BEFORE = 20 * 60e3, SPAN = 24 * 3600e3 + BEFORE;
+  let jobs = [];
+  const x = when => (Date.parse(when) - (Date.now() - BEFORE)) / SPAN * 100;   // % across the strip
+  const lookOf = name => jobLook(Object.values(agents).find(a => a.info.name === name)?.info || { name, role: "" });
+  function draw() {
+    const now = Date.now(), first = new Date(now); first.setMinutes(0, 0, 0);
+    let html = `<div class="track"></div><div class="now" style="left:${BEFORE / SPAN * 100}%"></div>`;
+    for (let h = 1; h <= 24; h++) {   // a tick every 3 hours, on the hour
+      const at = new Date(first.getTime() + h * 3600e3);
+      if (at.getHours() % 3 === 0) html += `<div class="tick" style="left:${x(at.toISOString())}%">${at.toLocaleTimeString([], { hour: "numeric" })}</div>`;
+    }
+    const lanes = [];   // jobs close together stack upwards instead of covering each other
+    for (const j of jobs) {
+      const pos = x(j.when); if (pos < 0 || pos > 100) continue;
+      let lane = 0; while (lanes[lane] !== undefined && pos - lanes[lane] < 2.2) lane++;
+      lanes[lane] = pos;
+      const look = lookOf(j.agent), when = new Date(j.when).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      html += `<div class="job" data-agent="${esc(j.agent)}" data-when="${esc(j.when)}" style="left:${pos}%;top:${15 - lane * 17}px;--c:${look.color}"
+        title="${esc(when)} · ${esc(j.agent)}: ${esc(j.label || j.task)}">${look.icon}</div>`;
+    }
+    el.innerHTML = html;
+  }
+  async function load() {
+    try {
+      const d = await fetch(`/insights?tab=tasks&token=${encodeURIComponent(TOKEN)}`).then(r => r.json());
+      jobs = d.scheduled || []; draw();
+    } catch (e) {}
+    setTimeout(load, 5 * 60e3);
+  }
+  setInterval(draw, 60e3);   // slides left as time passes
+  load();
+  return {
+    flash(name) {   // an agent just started work: if a scheduled job of its is due about now, light it up
+      const now = Date.now();
+      const dot = [...el.querySelectorAll(".job")].find(d => d.dataset.agent === name && Math.abs(Date.parse(d.dataset.when) - now) < 15 * 60e3);
+      if (dot) { dot.classList.remove("flash"); void dot.offsetWidth; dot.classList.add("flash"); }
+    },
+    redraw: draw,
+  };
+})();
 async function sendCommand() {
   const text = cmd.value.trim();
   if (!text && !cmdFiles.count()) return;
