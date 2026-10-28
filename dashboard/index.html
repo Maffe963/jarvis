@@ -687,11 +687,13 @@ const ROLE_ICONS = [[/research|find|search|scout/i, "🏹"], [/writ|draft|blurb|
                     [/design|art|visual/i, "🎨"], [/email|mail|message|comm/i, "🕊️"]];
 const roleIcon = info => (ROLE_ICONS.find(([re]) => re.test(info.role + " " + info.name)) || [0, "⚔️"])[1];
 // What each agent looks like on the map and the timeline, from its name and role: an emblem for its job and its own
-// colour (the status colours stay as they are). First match wins, so "Video Editor" is a film reel, not a reviewer.
-const JOB_LOOKS = [[/video|film|footage|clip/i, "🎬", "#a66cff"], [/chef|cook|meal|food|recipe|menu/i, "🍳", "#ff9f43"],
+// colour (the status colours stay as they are). First match wins, so "Video Editor" is a film reel, not a reviewer,
+// and a travel agent who books Airbnbs is a plane, not a house.
+const JOB_LOOKS = [[/video|film|footage|clip/i, "🎬", "#a66cff"], [/chef|cook|meal|food|recipe|menu|breakfast|dinner/i, "🍳", "#ff9f43"],
+  [/spend|budget|expense|money|bank/i, "💳", "#20bf6b"],
   [/trad|futures|market/i, "📈", "#2ecc71"], [/portfolio|invest|stock/i, "💼", "#4aa3ff"],
-  [/real estate|property|airbnb|section 8/i, "🏠", "#e67e22"], [/job|career|resume|hunt/i, "🎯", "#ff5e57"],
-  [/travel|flight|trip|hotel/i, "✈️", "#1dd1a1"], [/ghost|email|mail|reply|writ/i, "✍️", "#f6c445"],
+  [/travel|flight|trip|hotel/i, "✈️", "#1dd1a1"], [/real estate|property|airbnb|section 8/i, "🏠", "#e67e22"],
+  [/job|career|resume|hunt/i, "🎯", "#ff5e57"], [/ghost|email|mail|reply|writ/i, "✍️", "#f6c445"],
   [/code|coder|develop|engineer/i, "💻", "#00cec9"], [/review/i, "🔍", "#74b9ff"], [/research|find|search/i, "🔎", "#b18cff"]];
 function jobLook(info) {
   const text = `${info.name} ${info.role || ""}`, hit = JOB_LOOKS.find(([re]) => re.test(text));
