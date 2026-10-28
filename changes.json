@@ -3,6 +3,16 @@
   "done": [
     {
       "date": "2026-10-28",
+      "title": "Cheaper models for routine jobs, Opus for hard ones",
+      "detail": "Each scheduled job now has a depth: quick ones (Frank's daily recap, Danny's job searches, Turk's deal scans and price checks, Rusty's menu) run on Haiku, which uses much less of your plan; weekly reviews (Frank's trading, Reuben's portfolio) run on Opus with more thinking; everything else, and anything you ask an agent yourself, stays as it was. Jarvis picks a depth when it starts an agent or a background task, and \"use Opus\" or \"think hard about this\" gets you the deep one. Coders and the Reviewer always get Opus."
+    },
+    {
+      "date": "2026-10-28",
+      "title": "Your messages never wait behind a busy agent",
+      "detail": "If you message a specialist while it's in the middle of a job, your message now starts straight away beside the job, in its own session, instead of waiting for the job to finish. More messages queue in order, at most 3 of these run at once across the team (JARVIS_PARALLEL), and stopping the agent stops both."
+    },
+    {
+      "date": "2026-10-28",
       "title": "Approval cards say what, why and what happens next",
       "detail": "When an agent needs your OK, the card now starts with one short line (\"Saul wants to: Send an email to Mom…\", which is what your phone's notification shows), then says exactly what it would do, why (the job it's on), and what happens if you don't answer. A labelled password or API key is hidden; Details shows the original."
     },

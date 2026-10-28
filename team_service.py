@@ -33,8 +33,9 @@ VERSION = client.code_version()
 
 # What Jarvis can ask the service to do: name -> (function, the inputs it takes)
 CALLS = {
-    "create_agent": (lambda name, role, task, kind="agent", repo="": agents.create_agent(
-        name, role, task, kind if kind in agents.KINDS else "agent", repo), ("name", "role", "task", "kind", "repo")),
+    "create_agent": (lambda name, role, task, kind="agent", repo="", depth="standard": agents.create_agent(
+        name, role, task, kind if kind in agents.KINDS else "agent", repo, depth=depth),
+                     ("name", "role", "task", "kind", "repo", "depth")),
     "message_agent": (agents.message_agent, ("agent", "text", "via")),
     "stop_agent": (agents.stop_agent, ("agent",)),
     "team_status": (agents.team_status, ()),

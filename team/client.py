@@ -210,8 +210,8 @@ def follow(say) -> None:
 
 # ---------- Jarvis's tools ----------
 
-def create_agent(name: str, role: str, task: str, kind: str = "agent", repo: str = "") -> str:
-    return call("create_agent", name=name, role=role, task=task, kind=kind, repo=repo)
+def create_agent(name: str, role: str, task: str, kind: str = "agent", repo: str = "", depth: str = "standard") -> str:
+    return call("create_agent", name=name, role=role, task=task, kind=kind, repo=repo, depth=depth)
 
 
 def message_agent(agent: str, text: str, via: str = "jarvis") -> str:
@@ -302,6 +302,8 @@ def open_dashboard() -> str:
 
 
 text = {"type": "string"}
+from tools.background import DEPTH  # quick / standard / deep (brain.TIERS)
+
 TOOLS = [
     {
         "name": "create_agent",
@@ -326,7 +328,8 @@ TOOLS = [
             "role": {"type": "string", "description": "One line: what this agent is responsible for"},
             "task": {"type": "string", "description": "Full instructions, including who to hand results to"},
             "kind": {"type": "string", "enum": ["agent", "coder"], "description": "'coder' for programming"},
-            "repo": {"type": "string", "description": "For coders: which code repository"}},
+            "repo": {"type": "string", "description": "For coders: which code repository"},
+            "depth": DEPTH},
             "required": ["name", "role", "task"]}
     },
     {

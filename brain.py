@@ -194,7 +194,7 @@ class ClaudeCodeSession:
     def __init__(self, system_prompt: str | None = None, allowed_tools: set[str] | None = None,
                  cancelled: threading.Event | None = None, log: list[str] | None = None,
                  extra_tools: dict | None = None, label: str = "Jarvis", model: str | None = None,
-                 turn_limit: float = TURN_LIMIT_S) -> None:
+                 turn_limit: float = TURN_LIMIT_S, effort: str | None = None) -> None:
         """Defaults: the main conversation. Background tasks pass their own prompt, tools and stop switch, and a
         label saying whose session it is (for the dashboard's usage and session lists)."""
         from tools.bridge import ToolBridge
@@ -207,7 +207,7 @@ class ClaudeCodeSession:
         claude = shutil.which("claude")
         if not claude:
             raise BackendError("I can't find Claude Code on this PC, sir. Please install it or switch to API mode.")
-        self.bridge = ToolBridge(allowed_tools, self.cancelled, log, extra_tools)
+        self.bridge = ToolBridge(allowed_tools, self.cancelled, log, extra_tools, label=label)
         config = {"mcpServers": {"jarvis": {
             "command": sys.executable,
             "args": [os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcp_server.py")],
@@ -222,7 +222,7 @@ class ClaudeCodeSession:
             "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
             "--include-partial-messages",       # the reply arrives word by word, so speech can start early
             "--model", model or os.environ.get("JARVIS_MODEL", "sonnet"),
-            "--effort", os.environ.get("JARVIS_EFFORT", "low"),
+            "--effort", effort or os.environ.get("JARVIS_EFFORT", "low"),
             "--system-prompt", self.system_prompt,
             "--tools", "",                      # no built-in Claude Code tools (Bash, Edit, ...)
             "--strict-mcp-config", "--mcp-config", self._mcp_config_path,
@@ -460,13 +460,29 @@ def _get_session() -> ClaudeCodeSession:
     return _session
 
 
+# How much model a piece of work gets. Routine checks don't need Sonnet, and hard thinking (weekly reviews, research,
+# planning, code) is worth Opus. "standard" is JARVIS_MODEL / JARVIS_EFFORT, as before. Full model names where the
+# short ones lag behind: Claude Code 2.1.128's "haiku" is Haiku 4.5, while claude-haiku-5-5 works; it refuses
+# claude-opus-5-5 (too old a version), so deep uses "opus" (Opus 4.7 there, the newest after an update).
+def tier(depth: str | None) -> tuple[str | None, str | None]:
+    """(model, effort) for a depth: quick, standard (the defaults) or deep. Anything else counts as standard."""
+    depth = (depth or "standard").strip().lower()
+    if depth == "quick":
+        return os.environ.get("JARVIS_QUICK_MODEL", "claude-haiku-5-5"), "low"
+    if depth == "deep":
+        return os.environ.get("JARVIS_DEEP_MODEL", "opus"), os.environ.get("JARVIS_DEEP_EFFORT", "high")
+    return None, None
+
+
 def run_background(task: str, system_prompt: str, allowed: set[str], cancelled: threading.Event,
-                   confirm, log: list[str], label: str = "Background task") -> str:
+                   confirm, log: list[str], label: str = "Background task", depth: str = "standard") -> str:
     """Work on a task in a separate Claude conversation (its own Claude Code process, tools and stop switch),
     so it doesn't hold up the main one. Returns Claude's final report."""
     request = [{"role": "user", "content": task}]
     if BACKEND == "subscription":
-        session = ClaudeCodeSession(system_prompt, allowed, cancelled, log, label=label, turn_limit=WORK_TURN_LIMIT_S)
+        model, effort = tier(depth)
+        session = ClaudeCodeSession(system_prompt, allowed, cancelled, log, label=label, turn_limit=WORK_TURN_LIMIT_S,
+                                    model=model, effort=effort)
         try:
             return session.ask(request, confirm)
         finally:

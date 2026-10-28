@@ -60,6 +60,7 @@ RETRIES = 2  # a stalled or crashed turn is picked up again this many times befo
 ALONE_GRACE_S = 60  # a waiting agent whose teammates have all finished wraps up after this long
 USER_IDS = ("user", "jarvis", "the user")
 STOP_NOTE = "(stopped)"  # wakes a waiting agent when it's stopped; never a job
+LANES = int(os.environ.get("JARVIS_PARALLEL", "3") or 3)  # the user's lanes running beside busy jobs, across the team
 QUIET = "[quiet]"  # a standing agent's whole reply when a job found nothing worth telling the user: nothing is posted
 
 # ----- review -----
@@ -138,7 +139,10 @@ class Agent:
         self.id = saved.get("id") or uuid.uuid4().hex[:6]
         self.name, self.role, self.task = name, role, task
         self.status = saved.get("status", "starting")
-        self.inbox: list[str] = list(saved.get("inbox", []))
+        self.inbox: list[str] = list(saved.get("inbox", [])) + list(saved.get("lane", []))  # a lane left mid-way, in order
+        self.lane: list[str] = []  # the user's messages running beside a busy job (_start_lane)
+        self.lane_session = None
+        self._lane_running = False
         self._wake = threading.Condition()
         self._nudged = False  # reminded to get unreviewed work reviewed before wrapping up
         self.cancelled = threading.Event()
@@ -150,6 +154,7 @@ class Agent:
         self.workspace: dict | None = saved.get("workspace")  # a coder's worktree and branch
         self.parent: str = saved.get("parent", "")  # a helper: the standing agent that started it, and gets its result
         self.toolkits: list[str] = list(saved.get("toolkits", []))  # a helper: its parent's work tools
+        self.depth: str = saved.get("depth", "standard")  # how much model it gets (brain.TIERS)
         # rounds asked for; how much of the log the last request covered, and how much an approval has cleared
         self.review: dict = saved.get("review") or {"rounds": 0, "requested": 0, "cleared": 0, "notes": ""}
         self.session = None
@@ -158,10 +163,10 @@ class Agent:
         ws = self.workspace or {}
         return {"id": self.id, "name": self.name, "role": self.role, "task": self.task, "status": self.status,
                 "steps": len(self.log), "result": self.result, "started": self.started, "kind": self.kind,
-                "repo": ws.get("repo", ""), "branch": ws.get("branch", ""), "parent": self.parent, "doing": self.log[-1][:160] if self.log else ""}
+                "repo": ws.get("repo", ""), "branch": ws.get("branch", ""), "parent": self.parent, "doing": self.log[-1][:160] if self.log else "", "depth": self.depth}
 
     def saved(self) -> dict:
-        return {**self.info(), "inbox": list(self.inbox), "history": list(self.history), "log": list(self.log),
+        return {**self.info(), "inbox": list(self.inbox), "lane": list(self.lane), "history": list(self.history), "log": list(self.log),
                 "review": dict(self.review), "ending": self.cancelled.is_set(), "workspace": self.workspace,
                 "toolkits": list(self.toolkits)}
 
@@ -175,6 +180,10 @@ class Agent:
         save()
 
     def put(self, text: str) -> None:
+        if self.kind == "standing" and text.startswith("Message from the user") and self.status in ("working", "starting") \
+                and not self.cancelled.is_set() and _start_lane(self, text):
+            save()
+            return
         with self._wake:
             self.inbox.append(text)
             self._wake.notify()
@@ -369,8 +378,10 @@ class Agent:
         if self.kind == "coder" and self.workspace:
             prompt += CODER_GUIDE.format(**self.workspace)
             allowed = {"web_search"}  # everything else it does goes through its workspace's tools
+        model, effort = brain.tier("deep" if self.kind in ("coder", "reviewer") else self.depth)
         self.session = brain.ClaudeCodeSession(prompt, allowed, self.cancelled, self.log, self._tools(),
-                                               label=self.name, turn_limit=brain.WORK_TURN_LIMIT_S)
+                                               label=self.name, turn_limit=brain.WORK_TURN_LIMIT_S,
+                                               model=model, effort=effort)
         if not resumed or not self.history:
             message = f"Your task from the user (via Jarvis):\n{self.task}"
         elif self.status in ("starting", "working"):
@@ -431,9 +442,21 @@ class Agent:
             self.set_status("stopped")
 
 
-def _standing_turn(agent: "Agent", message: str) -> str:
+def job_depth(spec: dict, message: str) -> str:
+    """How much model a standing agent's job gets: a scheduled job's own "depth" in its agent file (quick for routine
+    checks, deep for weekly reviews), else the agent's "depth", else standard. Messages from the user are standard."""
+    if message.startswith("(Scheduled job"):
+        for job in spec.get("schedule", []):
+            if job.get("task") and job["task"] in message:
+                return job.get("depth") or spec.get("depth", "standard")
+    return spec.get("depth", "standard") if not message.startswith("Message from the user") else "standard"
+
+
+def _standing_turn(agent: "Agent", message: str, lane: bool = False) -> str:
     """One job for a standing agent, in a fresh Claude Code process that's closed afterwards (so an idle standing
-    agent uses nothing). Its recent turns are replayed, and its notebook is part of its instructions."""
+    agent uses nothing). Its recent turns are replayed, and its notebook is part of its instructions.
+    `lane`: the user's message running beside a busy job (_run_lane): its own session and its own copy of the recent
+    turns; it leaves the agent's status and the job's handled emails to the job."""
     import brain
     from tools import background
 
@@ -443,21 +466,35 @@ def _standing_turn(agent: "Agent", message: str) -> str:
                                     notebook=standing.notebook_for_prompt(agent.name),
                                     team=team, today=time.strftime("%A, %B %d, %Y"))
     allowed = set(spec.get("tools", [])) & background.ALLOWED | EVERY_AGENT  # never more than task agents get
-    agent.history.append({"role": "user", "content": message})
-    del agent.history[:-STANDING_HISTORY]
-    agent.set_status("working", _short(message, 120))
-    session = agent.session = brain.ClaudeCodeSession(prompt, allowed, agent.cancelled, agent.log, agent._tools(),
-                                                     label=agent.name, model=spec.get("model"),
-                                                     turn_limit=brain.WORK_TURN_LIMIT_S)
+    model, effort = brain.tier(job_depth(spec, message))
+    session = brain.ClaudeCodeSession(prompt, allowed, agent.cancelled, agent.log, agent._tools(),
+                                      label=agent.name, model=spec.get("model") or model,
+                                      turn_limit=brain.WORK_TURN_LIMIT_S, effort=effort)
+    if lane:
+        history = list(agent.history[-12:]) + [{"role": "user", "content": message}]
+        agent.lane_session = session
+    else:
+        agent.history.append({"role": "user", "content": message})
+        del agent.history[:-STANDING_HISTORY]
+        agent.set_status("working", _short(message, 120))
+        history = agent.history
+        agent.session = session
     scheduled = message.startswith("(Scheduled job")
     try:
-        reply = _ask(agent, lambda: session.ask(agent.history[-SCHEDULED_REPLAY:] if scheduled else agent.history,
-                                                lambda q: approvals.request(q, agent.name, agent.id)), agent.history)
+        reply = _ask(agent, lambda: session.ask(history[-SCHEDULED_REPLAY:] if scheduled else history,
+                                                lambda q: approvals.request(q, agent.name, agent.id)), history)
     finally:
         session.dispose()
-        agent.session = None
-    agent.history.append({"role": "assistant", "content": reply})
-    standing.job_done(agent)  # e.g. the emails it was shown now count as handled
+        if lane:
+            agent.lane_session = None
+        else:
+            agent.session = None
+    if lane:
+        agent.history.extend([{"role": "user", "content": message}, {"role": "assistant", "content": reply}])
+        del agent.history[:-STANDING_HISTORY]
+    else:
+        agent.history.append({"role": "assistant", "content": reply})
+        standing.job_done(agent)  # e.g. the emails it was shown now count as handled
     return reply
 
 
@@ -479,6 +516,77 @@ def _ask(agent: "Agent", ask, history: list[dict]) -> str:
     raise AssertionError("unreachable")
 
 
+def _post_reply(agent: "Agent", message: str | None, reply: str) -> None:
+    """A finished job's reply: kept in the archive, and posted (unless it was [quiet] and nobody asked)."""
+    archive.agent_job(agent.name, message or "", reply)  # kept for good (its history keeps the last turns)
+    asked = (message or "").startswith("Message from the user")
+    if reply.strip().startswith(QUIET) and asked:
+        reply = "Nothing new to report right now."  # the user asked: they get an answer, even an empty one
+    if reply.strip() and not reply.strip().startswith(QUIET):
+        logged = messages.add(agent.name, agent.id, "Jarvis", "jarvis", reply, kind="update")
+        events.emit("message", sender=agent.id, to="jarvis", text=reply.strip()[:3500], kind="update",
+                    msg=logged["id"], asked=asked)  # line breaks kept: the agent's answer, read in its topic
+
+
+# ---------- the user's lane (the idea from Oli's Jarvis): your message never waits behind a busy job ----------
+# A message from the user to a standing agent that's in the middle of a job starts at once beside it, in its own Claude
+# session, instead of queueing behind it. One lane per agent (more messages while it runs queue in the lane, in
+# order), LANES across the team; past that, the message waits in the inbox as before. Stopping the agent stops both.
+_lane_lock = threading.Lock()
+_lanes_running = 0
+
+
+def _start_lane(agent: "Agent", text: str) -> bool:
+    global _lanes_running
+    with _lane_lock:
+        if agent._lane_running:
+            agent.lane.append(text)
+            return True
+        if _lanes_running >= LANES:
+            return False
+        agent._lane_running, _lanes_running = True, _lanes_running + 1
+        agent.lane.append(text)
+    threading.Thread(target=_run_lane, args=(agent,), daemon=True, name=f"lane-{agent.name}").start()
+    return True
+
+
+def _run_lane(agent: "Agent") -> None:
+    global _lanes_running
+    import brain
+
+    while True:
+        with _lane_lock:
+            if not agent.lane or agent.cancelled.is_set() or _shutting_down.is_set():
+                if agent.lane and not _shutting_down.is_set():   # stopped: anything left goes back to the inbox
+                    with agent._wake:
+                        agent.inbox[:0] = agent.lane
+                    agent.lane[:] = []
+                agent._lane_running, _lanes_running = False, _lanes_running - 1
+                return
+            message = agent.lane[0]
+        job, began = _short(message, 80), time.time()
+        ledger.add("started", agent=agent.name, job=job, lane="you", depth="standard")
+        try:
+            reply = _standing_turn(agent, message, lane=True)
+            ledger.add("finished", agent=agent.name, job=job, lane="you", outcome="ok",
+                       seconds=round(time.time() - began))
+        except brain.TaskInterrupted:
+            ledger.add("finished", agent=agent.name, job=job, lane="you", outcome="stopped",
+                       seconds=round(time.time() - began))
+            continue   # stopped: the check at the top hands the rest back
+        except Exception as e:
+            ledger.add("finished", agent=agent.name, job=job, lane="you", outcome="failed", error=str(e)[:300],
+                       seconds=round(time.time() - began))
+            if _shutting_down.is_set():
+                continue
+            reply = f"(That failed: {e})"
+        with _lane_lock:
+            if agent.lane and agent.lane[0] == message:
+                agent.lane.pop(0)
+        _post_reply(agent, message, reply)
+        save()
+
+
 def _run_standing(agent: "Agent", resumed: bool) -> None:
     import brain
 
@@ -494,7 +602,7 @@ def _run_standing(agent: "Agent", resumed: bool) -> None:
             if message is None or agent.cancelled.is_set():
                 break
         job, began = _short(message or "", 80), time.time()
-        ledger.add("started", agent=agent.name, job=job)
+        ledger.add("started", agent=agent.name, job=job, depth=job_depth(standing.definition(agent.name), message or ""))
         agent.job = job  # what it's on, for its approval cards' "Why" (team/cards.py)
         try:
             reply = _standing_turn(agent, message)
@@ -509,14 +617,8 @@ def _run_standing(agent: "Agent", resumed: bool) -> None:
                 return
             reply = f"(That job failed: {e})"
             agent.history.append({"role": "assistant", "content": reply})
-        archive.agent_job(agent.name, message or "", reply)  # kept for good (its history keeps the last turns)
-        asked, message = (message or "").startswith("Message from the user"), None
-        if reply.strip().startswith(QUIET) and asked:
-            reply = "Nothing new to report right now."  # the user asked: they get an answer, even an empty one
-        if reply.strip() and not reply.strip().startswith(QUIET):
-            logged = messages.add(agent.name, agent.id, "Jarvis", "jarvis", reply, kind="update")
-            events.emit("message", sender=agent.id, to="jarvis", text=reply.strip()[:3500], kind="update",
-                        msg=logged["id"], asked=asked)  # line breaks kept: the agent's answer, read in its topic
+        _post_reply(agent, message, reply)
+        message = None
         save()
     if not _shutting_down.is_set():
         agent.set_status("stopped")
@@ -679,14 +781,15 @@ def shutdown() -> None:
     save()
     _shutting_down.set()
     for agent in active():
-        if agent.session is not None:
-            agent.session.close()
+        for session in (agent.session, agent.lane_session):
+            if session is not None:
+                session.close()
 
 
 # ---------- what Jarvis (and the Telegram bot) can do, through the team service ----------
 
 def create_agent(name: str, role: str, task: str, kind: str = "agent", repo: str = "", parent: str = "",
-                 toolkits: list[str] | None = None) -> str:
+                 toolkits: list[str] | None = None, depth: str = "standard") -> str:
     """`kind`: "agent", "coder" (works on `repo`, see team/coding.py), "reviewer" (the team's Reviewer) or
     "standing" (see team/standing.py); the last two don't count towards MAX_AGENTS."""
     specialist = next((n for n in standing.definitions() if n.lower() == name.strip().lower()), None)
@@ -697,7 +800,7 @@ def create_agent(name: str, role: str, task: str, kind: str = "agent", repo: str
         return f"There are already {MAX_AGENTS} agents working; stop one first."
     if any(a.name.lower() == name.strip().lower() for a in active()):  # exact: "Writer" isn't "Ghostwriter"
         return f"There's already an active agent called {name}; pick another name."
-    agent = Agent(name.strip() or "Agent", role.strip(), task.strip(), {"kind": kind})
+    agent = Agent(name.strip() or "Agent", role.strip(), task.strip(), {"kind": kind, "depth": depth})
     if kind == "coder":
         workspace = coding.create_workspace(repo, agent.name, agent.id)
         if isinstance(workspace, str):

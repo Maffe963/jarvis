@@ -68,7 +68,7 @@ def _run(task: dict) -> None:
     confirm = (lambda q: phone._ask(f"(Background task \"{task['title']}\") {q}")) if phone else (lambda q: False)
     try:
         report = brain.run_background(task["task"], PROMPT, ALLOWED, task["cancelled"], confirm, task["log"],
-                                      label=f"Background: {task['title']}")
+                                      label=f"Background: {task['title']}", depth=task.get("depth", "standard"))
         task["status"], task["result"] = "done", report
     except brain.TaskInterrupted:
         task["status"], task["result"] = "cancelled", "Cancelled before it finished."
@@ -90,14 +90,14 @@ def _run(task: dict) -> None:
 
 # ---------- tools ----------
 
-def start_background_task(task: str, title: str) -> str:
+def start_background_task(task: str, title: str, depth: str = "standard") -> str:
     running = [t for t in _tasks.values()]
     if len(running) >= MAX_RUNNING:
         return (f"Two background tasks are already running ({', '.join(t['title'] for t in running)}). "
                 "Wait for one to finish or cancel one.")
     job = {"id": uuid.uuid4().hex[:6], "title": title.strip() or task[:40], "task": task, "status": "running",
            "started": time.strftime("%Y-%m-%d %I:%M %p"), "finished": "", "result": "",
-           "cancelled": threading.Event(), "log": []}
+           "cancelled": threading.Event(), "log": [], "depth": depth}
     _tasks[job["id"]] = job
     threading.Thread(target=_run, args=(job,), daemon=True, name=f"background-{job['id']}").start()
     phone = " and send the full report to your phone" if _phone() else ""
@@ -134,6 +134,11 @@ def cancel_background_task(which: str) -> str:
     return f"Cancelling {', '.join(t['title'] for t in targets)}." if targets else f"No running background task like '{which}'."
 
 
+DEPTH = {"type": "string", "enum": ["quick", "standard", "deep"],
+         "description": "How much thinking it needs (and so how much of the plan it uses): 'quick' for simple lookups "
+                        "and routine checks, 'standard' for most work, 'deep' for hard research, analysis, planning "
+                        "or code, or whenever the user asks for Opus, the best model or to think hard."}
+
 TOOLS = [
     {
         "name": "start_background_task",
@@ -146,7 +151,8 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "task": {"type": "string", "description": "Full instructions, including what the result should look like"},
-                "title": {"type": "string", "description": "A short name, e.g. 'Keyboard research'"}
+                "title": {"type": "string", "description": "A short name, e.g. 'Keyboard research'"},
+                "depth": DEPTH
             },
             "required": ["task", "title"]
         }
