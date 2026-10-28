@@ -321,7 +321,8 @@ class TeamBot:
                 buttons = [{"text": "Yes", "callback_data": f"ap:{e['approval']}:yes"},
                            {"text": "No", "callback_data": f"ap:{e['approval']}:no"}]
             short, full = cards.card(e["who"], question, e.get("why", ""),
-                                     "it lets this go in 3 days and tells them." if e.get("parked") else "it counts as a no.")
+                                     "it lets this go in 3 days and tells them." if e.get("parked")
+                                     else e.get("wait") or "it counts as a no.")
             text = f"🔐 {short}\n\n" + full.split("\n", 1)[1]   # the short line first: it's what the notification shows
             sent = self.post(text, thread, quiet=not messenger.notify_now(e["who"], text, urgent=True),
                              reply_markup={"inline_keyboard": [buttons]})
@@ -329,7 +330,9 @@ class TeamBot:
                 self._approvals[e["approval"]] = (thread, sent["message_id"], text)
         elif kind == "approval_done" and e["approval"] in self._approvals:
             _, message_id, text = self._approvals.pop(e["approval"])
-            label = "⌛ No answer in 3 days" if e.get("expired") else "✅ Yes" if e["approved"] else "❌ No"
+            label = ("⌛ No answer in 3 days" if e.get("expired") else
+                     f"✅ Yes, but {e.get('who', 'the agent')} had already stopped, so nothing ran" if e.get("gone") and e["approved"]
+                     else "✅ Yes" if e["approved"] else "❌ No")
             try:
                 self._call("editMessageText", chat_id=self.chat_id, message_id=message_id, text=f"{text}\n\n{label}")
             except Exception:

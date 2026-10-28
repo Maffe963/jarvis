@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-10-28",
+      "title": "Approvals no longer get lost",
+      "detail": "A one-off agent (like a UI Rebuilder Jarvis starts for one job) used to get a card, finish its job without doing the thing, and then your Approve reached nobody, so the work was lost. Now one-off agents wait up to 90 minutes for your answer (JARVIS_APPROVAL_WAIT_S), and when you approve, it happens in the same run. Your always-on specialists still get cards they come back to. If you ever approve something whose agent has already stopped, the card and a message say so, so you know to ask again."
+    },
+    {
+      "date": "2026-10-28",
       "title": "PDFs, Word documents and pictures for Jarvis and the agents; stock prices work again",
       "detail": "Jarvis and every agent can now read PDFs (bank statements, pay stubs, leases) and Word documents, including their tables; a scanned PDF is shown to them as pictures of its pages so they can still read it, and they can ask for just some pages. Jarvis itself can now look at a screenshot or photo you send it (\"what's in this?\"), not just pass it to an agent. Stock prices had stopped working for every ticker (the free price site started answering with a bot check), so Reuben's reviews were missing prices; they now come from Yahoo Finance, with the old site as a backup. And when YouTube refuses a video's captions (\"too many requests\"), the video is now downloaded without them instead of failing."
     },

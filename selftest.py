@@ -182,6 +182,26 @@ def messenger_and_approvals() -> None:
         check("an old card can't approve a different action", seen[-1]["approval"] != old
               and not approvals.decide(old, True))
         approvals.current.key = ""
+        # a task agent (one job, then done) waits for the answer: a parked card would be answered after it had gone
+        find, ask = agents.find, approvals.ask
+        agents.find = lambda who: type("TaskAgent", (), {"kind": "agent", "task": "Redesign the app"})() if who == "t1" else None
+        approvals.ask = lambda q, who, agent, timeout=0: ("waited", timeout)
+        try:
+            check("a task agent waits for your answer instead of a parked card",
+                  approvals.request("Overwrite review.py?", "UI Rebuilder", "t1") == ("waited", approvals.TASK_WAIT_S))
+        finally:
+            agents.find, approvals.ask = find, ask
+        reports = []
+        report, messenger.report = messenger.report, lambda who, text, urgent=False: reports.append(text)
+        deliver_ok, agents.deliver = agents.deliver, lambda s, to, text, via="": "No active teammate called 'g9'."
+        try:
+            approvals.current.key = 'write_file:{"path": "y"}'
+            approvals.request("Overwrite y?", "Gone", "g9")
+            approvals.decide(seen[-1]["approval"], True)
+            check("an OK for an agent that's gone says so instead of vanishing",
+                  seen[-1].get("gone") is True and reports and "already stopped" in reports[-1])
+        finally:
+            agents.deliver, messenger.report, approvals.current.key = deliver_ok, report, ""
         ran = []
         registry.TOOL_MAP["_selftest"] = lambda **kw: ran.append(1) or "done"
         real = registry.needs_confirmation

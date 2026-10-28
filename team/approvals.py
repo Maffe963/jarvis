@@ -13,6 +13,14 @@ import uuid
 from team import events
 
 TIMEOUT_S = 600
+# A task agent (one job, then it's done) waits this long for the answer, so an approval lands in the same run: parked
+# cards are only for standing agents, who are still there when the answer comes. Under the agents' 2-hour turn limit.
+TASK_WAIT_S = float(os.environ.get("JARVIS_APPROVAL_WAIT_S", "5400"))
+
+
+def _minutes(seconds: float) -> str:
+    m = round(seconds / 60)
+    return f"{m // 60} hour{'s' if m // 60 != 1 else ''}" if m >= 60 and m % 60 == 0 else f"{m} minutes"
 _pending: dict[str, dict] = {}
 _lock = threading.Lock()
 phone_prompts = True  # also ask through Jarvis's phone bot
@@ -23,7 +31,8 @@ def ask(question: str, who: str = "jarvis", agent: str = "", timeout: float = TI
     done, answer = threading.Event(), []
     with _lock:
         _pending[approval_id] = {"question": question, "who": who, "done": done, "answer": answer}
-    events.emit("approval", approval=approval_id, who=who, question=question, agent=agent)
+    events.emit("approval", approval=approval_id, who=who, question=question, agent=agent, why=_why(agent),
+                wait=f"{who} waits {_minutes(timeout)}, then counts it as a no.")
     phone = _phone() if phone_prompts else None
     if phone:
         threading.Thread(target=lambda: decide(approval_id, phone._ask(f"({who}) {question}")), daemon=True).start()
@@ -76,8 +85,12 @@ def _key(question: str, who: str) -> str:  # who = the agent's id when known, so
 def request(question: str, who: str, agent_id: str = "") -> bool | str:
     """For agents: True if the user already said yes to exactly this; otherwise park it with a card and return the
     note the agent sees instead (a string, which tools/registry.run_tool hands back as the tool's result)."""
-    from team import messenger
+    from team import agents, messenger
 
+    asker = agents.find(agent_id) if agent_id else None
+    if asker is not None and asker.kind != "standing":
+        # a task agent ends when its job does, so a parked card's answer would find nobody: it waits for the answer
+        return ask(question, who, agent_id, timeout=TASK_WAIT_S)
     if messenger.post is None:  # no team group to put a card in: ask on the dashboard as before
         return ask(question, who, agent_id)
     key, now = _key(question, agent_id or who), time.time()
@@ -128,10 +141,16 @@ def _decide_parked(approval_id: str, yes: bool) -> bool:
             return False
         item["status"], item["decided"] = ("approved" if yes else "declined"), time.time()
         _save(state)
-    events.emit("approval_done", approval=approval_id, who=item["who"], approved=bool(yes))
     note = (f"The user approved: {item['question'][:300]}\nDo that exact action again now; it'll go through without "
             "asking." if yes else f"The user skipped: {item['question'][:300]}\nDrop it.")
-    agents.deliver("user", item["agent_id"] or item["who"], note, via="telegram")
+    told = agents.deliver("user", item["agent_id"] or item["who"], note, via="telegram")
+    gone = told.startswith("No active teammate")   # it finished or was stopped before the answer came
+    events.emit("approval_done", approval=approval_id, who=item["who"], approved=bool(yes), gone=gone)
+    if gone and yes:
+        from team import messenger
+
+        messenger.report("Approvals", f"{item['who']} had already stopped, so your OK for this didn't run anything: "
+                         f"{' '.join(item['question'].split())[:160]} Ask again if you still want it done.", urgent=True)
     return True
 
 
