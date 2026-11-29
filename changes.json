@@ -2,6 +2,11 @@
   "_about": "What's changed in Jarvis and what's planned, shown in the dashboard's Changes tab and the 9am morning report. Update it with every change: add to 'done' (newest first) and move or add items in 'planned'.",
   "done": [
     {
+      "date": "2026-11-29",
+      "title": "Your agents in one Telegram chat",
+      "detail": "Agents now write to you in your Jarvis chat instead of a group with a topic each: questions, Yes/No approvals with buttons, results, problems and the specialists' reports. Swipe-reply to an agent's message to answer it, or ask Jarvis to pass something on. Agent-to-agent chatter stays on the dashboard. The old topics group is still there with TEAM_TELEGRAM_LAYOUT=topics."
+    },
+    {
       "date": "2026-10-20",
       "title": "No tasks you didn't ask for",
       "detail": "Claude Code no longer schedules reminders, check-ins, routines or suggested tasks on its own when working on Jarvis; it asks first."

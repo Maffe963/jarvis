@@ -80,13 +80,20 @@ Jarvis can read every message the agents sent or received ("what has the team be
 comes back on it tells you what the team sent while it was away. To have the team start at sign-in even
 when Jarvis doesn't: `.venv/Scripts/python.exe startup.py install-team`.
 
-**Each agent's own Telegram chat:** create a second bot with @BotFather and put its token in
+**One chat on your phone (the default):** your agents write to you in the same Telegram chat you use for Jarvis:
+their questions, Yes/No approvals (with buttons), finished results, problems, and the specialists' reports.
+Swipe-reply to an agent's message to answer that agent, or just ask Jarvis ("tell the Trade Analyst I'm off
+Friday") and he passes it on. Agents talking to each other and their step-by-step updates stay on the dashboard,
+so the chat only has what's for you. Replies and taps are read by Jarvis's bot, so they reach the team while Jarvis
+is on (Telegram keeps them until he's back; an approval still left unanswered after 10 minutes counts as No).
+
+**Each agent's own Telegram chat (optional):** set `TEAM_TELEGRAM_LAYOUT=topics`, create a second bot with @BotFather and put its token in
 `TEAM_TELEGRAM_BOT_TOKEN` (it also needs `TELEGRAM_ALLOWED_USER_ID`). Make a Telegram group, turn on Topics in
 its settings, add the bot as an admin that can manage topics, and send `/setup` in the group. Every new agent
 then gets its own topic with its task, messages, updates and result; whatever you write there goes to that
 agent, and approvals have Yes/No buttons. The "All messages" topic shows everything agents say to each other.
 `/new Name | role | task` starts an agent from Telegram, even while Jarvis is off; `/team`, `/stop` and
-`/result` do what they say. Without a team bot, agents' questions and results go to your Jarvis bot chat.
+`/result` do what they say. The topics group also works while Jarvis is off.
 
 **Coders:** for programming, Jarvis starts coder agents ("get two coders on adding dark mode to my site").
 List the repositories they may work on, and the checks they may run (tests, lint), in `code_repos.json` (copy
@@ -100,9 +107,9 @@ approve each merge from your phone first. From Telegram: `/code repo | task`.
 
 **Standing agents:** specialists that stay on the team for good, defined in `standing_agents.json`. They never
 finish: each message or scheduled job is a new piece of work, and between jobs nothing runs, so they cost nothing
-while idle. Each keeps a notebook (`memory/team/notebooks/`) as its long-term memory, has its own Telegram topic to
-chat in, and doesn't count towards the 5-agent limit. Talk to one in its topic, or through Jarvis ("tell my Trade
-Analyst I'm taking Friday off").
+while idle. Each keeps a notebook (`memory/team/notebooks/`) as its long-term memory, writes to you in your Jarvis
+chat (or its own topic with the topics layout), and doesn't count towards the 5-agent limit. Reply to one of its
+messages, or talk to it through Jarvis ("tell my Trade Analyst I'm taking Friday off").
 A scheduled job can have a free check first (`"only_if"`: `new_emails`, `trades_today`). When it finds nothing to do,
 the job is skipped without waking Claude. An agent can also run on a cheaper model (`"model": "haiku"`).
 
@@ -154,7 +161,7 @@ with the same account, then on the PC run `tailscale serve --bg 8765`. It shows 
 to your Jarvis bot (or ask Jarvis to "send me the dashboard link") to get the link. Only your own devices on
 Tailscale can reach it, and the link carries a secret key that stays the same across restarts; keep it private,
 since the dashboard can give Jarvis commands. To change the key, delete `memory/dashboard_token` and restart. The
-dashboard runs while Jarvis is on; when Jarvis is off, use the team's Telegram topics.
+dashboard runs while Jarvis is on; when Jarvis is off, agents' messages still reach your Telegram chat (or topics).
 
 **From any browser (a live website):** to open it on a computer that isn't yours, or share nothing but a
 password, set `JARVIS_DASHBOARD_PASSWORD` in `.env` to a long password and run `tailscale funnel --bg 8765` instead

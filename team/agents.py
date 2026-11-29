@@ -700,8 +700,8 @@ def create_agent(name: str, role: str, task: str, kind: str = "agent", repo: str
     save()
     threading.Thread(target=agent.run, daemon=True, name=f"agent-{agent.name}").start()
     where = f" on branch {agent.workspace['branch']} of {agent.workspace['repo']}" if agent.workspace else ""
-    return (f"Created {agent.name} [{agent.id}] ({agent.role}){where}. It's working on it; the dashboard and its "
-            "Telegram topic show its progress.")
+    return (f"Created {agent.name} [{agent.id}] ({agent.role}){where}. It's working on it; the dashboard shows its "
+            "progress, and what needs the user reaches them on Telegram.")
 
 
 def message_agent(agent: str, text: str, via: str = "jarvis") -> str:
