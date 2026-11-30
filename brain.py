@@ -11,7 +11,7 @@ import time
 import uuid
 from datetime import datetime
 
-from tools import caveman, facts, usage
+from tools import caveman, facts, health, usage
 from tools.registry import TOOLS, run_tool, task_cancelled
 
 SYSTEM_PROMPT = """You are Jarvis, a highly capable AI assistant in the style of Tony Stark's Jarvis.
@@ -425,6 +425,7 @@ class ClaudeCodeSession:
                 usage.record(self.label, used, model, self.arm)
                 if event.get("is_error"):
                     raise _error_for(str(event.get("result") or event.get("subtype")))
+                health.ok("claude")  # if it was signed out or at its limit before, you hear it's fixed
                 return str(event.get("result", "")).strip()
 
 
@@ -432,8 +433,10 @@ def _error_for(detail: str) -> BackendError:
     print(f"[claude code] {detail[:500]}")
     lowered = detail.lower()
     if "login" in lowered or "auth" in lowered:
+        health.claude_failed("signed_out")  # tells the user on Telegram, once
         return BackendError("Claude Code isn't signed in, sir. Run claude in a terminal and use slash login.")
     if "limit" in lowered:
+        health.claude_failed("limit")
         return BackendError("I've hit the subscription's usage limit, sir. It should reset soon.")
     return BackendError("Claude Code returned an error, sir. The details are on screen.", retry=True)
 

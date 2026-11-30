@@ -2,6 +2,11 @@
   "_about": "What's changed in Jarvis and what's planned, shown in the dashboard's Changes tab and the 9am morning report. Update it with every change: add to 'done' (newest first) and move or add items in 'planned'.",
   "done": [
     {
+      "date": "2026-11-30",
+      "title": "Jarvis checks himself",
+      "detail": "When something breaks (Claude signed out or at its limit, Telegram, the agent team, Tailscale, the dashboard link, Google Calendar, Spotify) Jarvis tells you once on Telegram with the exact fix, and again when it's fixed. /health or \"check yourself\" shows everything. The dashboard finds the PC's Tailscale address on its own, so renaming the PC no longer breaks the link. Offline, Jarvis says what he can't do instead of showing gibberish."
+    },
+    {
       "date": "2026-11-29",
       "title": "Your agents in one Telegram chat",
       "detail": "Agents now write to you in your Jarvis chat instead of a group with a topic each: questions, Yes/No approvals with buttons, results, problems and the specialists' reports. Swipe-reply to an agent's message to answer it, or ask Jarvis to pass something on. Agent-to-agent chatter stays on the dashboard. The old topics group is still there with TEAM_TELEGRAM_LAYOUT=topics."
@@ -123,6 +128,12 @@
     }
   ],
   "planned": [
+    {
+      "when": "",
+      "title": "Easier setup",
+      "detail": "A Setup tab on the dashboard with a button or box for each connection (Claude sign-in, Spotify, Google, keys), so .env never needs editing by hand; and Jarvis and the team starting at sign-in from one switch.",
+      "who": "Claude Code + you"
+    },
     {
       "when": "2026-10-19T11:00",
       "title": "Install the Claude Code add-ons",

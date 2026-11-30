@@ -152,13 +152,24 @@ financial, legal or tax advice.
 checks that work for safety, correctness and efficiency before the agent can hand it in, and sends back
 anything to fix; after 3 rounds the open concerns go in the agent's report.
 
+## Jarvis checks himself
+
+When something Jarvis needs stops working, he tells you once on Telegram (and in the dashboard's feed) with the
+exact fix, and again when it works. Claude being signed out or at its usage limit is noticed the first time it
+happens, by Jarvis or an agent; Telegram, the agent team, Tailscale and the dashboard's phone link, Google Calendar
+and Spotify are checked when Jarvis starts and every hour. Send `/health`, or ask him to "check yourself", for the
+full list any time. Without Claude, the offline brain only does simple things (apps, volume, music, timers) and
+says so instead of guessing.
+
 ## The dashboard from your phone
 
 The dashboard only listens on the PC itself. To open it from your phone anywhere, put it on your own private
 network with [Tailscale](https://tailscale.com) (free): install it on the PC and your phone and sign in to both
-with the same account, then on the PC run `tailscale serve --bg 8765`. It shows an address like
-`https://my-pc.tail1234.ts.net`; put that in `.env` as `JARVIS_DASHBOARD_URL` and restart Jarvis. Send `/dashboard`
-to your Jarvis bot (or ask Jarvis to "send me the dashboard link") to get the link. Only your own devices on
+with the same account, then set `JARVIS_DASHBOARD_URL=auto` in `.env` and restart Jarvis. He finds this PC's
+Tailscale address himself (like `https://my-pc.tail1234.ts.net`) and serves the dashboard there
+(`tailscale serve --bg 8765`), and checks it every hour: if the PC's Tailscale name changes, he serves it under the
+new one and sends you the new link. (An address like `https://my-pc.tail1234.ts.net` in `JARVIS_DASHBOARD_URL` works
+the same way.) Send `/dashboard` to your Jarvis bot (or ask Jarvis to "send me the dashboard link") to get the link. Only your own devices on
 Tailscale can reach it, and the link carries a secret key that stays the same across restarts; keep it private,
 since the dashboard can give Jarvis commands. To change the key, delete `memory/dashboard_token` and restart. The
 dashboard runs while Jarvis is on; when Jarvis is off, agents' messages still reach your Telegram chat (or topics).

@@ -5,9 +5,10 @@ Jarvis's own events (the command box, theme changes).
 
 Every request must carry the dashboard's secret token (it's in the link Jarvis opens), so other websites open in
 the browser can't send Jarvis commands through it. It only listens on this PC; to open it from your phone when
-you're out, put it on your private Tailscale network (`tailscale serve --bg 8765`) and set JARVIS_DASHBOARD_URL to
-the address Tailscale gives you. The token then stays the same across restarts (memory/dashboard_token, delete it
-to make a new one) so the link keeps working; Telegram's /dashboard sends it to your phone.
+you're out, put it on your private Tailscale network and set JARVIS_DASHBOARD_URL=auto (or the address Tailscale
+gives you): Jarvis then finds this PC's current Tailscale address himself and keeps it served (tools/tailnet.py), so
+renaming the PC doesn't break the link. The token then stays the same across restarts (memory/dashboard_token,
+delete it to make a new one) so the link keeps working; Telegram's /dashboard sends it to your phone.
 """
 import hashlib
 import http.cookies
@@ -26,7 +27,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("JARVIS_DASHBOARD_PORT", "8765"))
 TOKEN_FILE = os.path.join(os.path.dirname(HERE), "memory", "dashboard_token")
 HISTORY_FILE = os.path.join(os.path.dirname(HERE), "memory", "dashboard_history.json")
-PUBLIC_URL = os.environ.get("JARVIS_DASHBOARD_URL", "").strip().rstrip("/")  # e.g. https://my-pc.tail1234.ts.net
+# Blank: only on this PC. "auto" or a Tailscale address: this PC's Tailscale address, whatever it is now. Anything
+# else (your own address in front of the dashboard) is used as it is.
+CONFIGURED_URL = os.environ.get("JARVIS_DASHBOARD_URL", "").strip().rstrip("/")
+ELSEWHERE = CONFIGURED_URL.lower() not in ("", "off", "no", "0", "false")  # reachable from other devices
 PASSWORD = os.environ.get("JARVIS_DASHBOARD_PASSWORD", "").strip()  # lets any browser sign in, without the secret link
 SESSIONS_FILE = os.path.join(os.path.dirname(HERE), "memory", "dashboard_sessions.json")
 SESSION_DAYS = 30
@@ -39,7 +43,7 @@ MAX_UPLOAD_BYTES = 50_000_000  # biggest file the dashboard takes
 def _token() -> str:
     """A new secret each run, unless the dashboard is reachable from elsewhere: then one that lasts, so the link
     on your phone keeps working."""
-    if not PUBLIC_URL:
+    if not ELSEWHERE:
         return secrets.token_urlsafe(24)
     try:
         with open(TOKEN_FILE, "r", encoding="utf-8") as f:
@@ -54,9 +58,37 @@ def _token() -> str:
     return token
 
 
+def follows_tailscale() -> bool:
+    return ELSEWHERE and (CONFIGURED_URL.lower() == "auto" or
+                          (urllib.parse.urlparse(CONFIGURED_URL).hostname or "").endswith(".ts.net"))
+
+
+def _public_url() -> str:
+    if not ELSEWHERE:
+        return ""
+    if follows_tailscale():
+        from tools import tailnet
+
+        found = tailnet.address()
+        if found or CONFIGURED_URL.lower() == "auto":
+            return found
+    return CONFIGURED_URL
+
+
+def _hosts(public: str) -> set[str]:
+    return {"127.0.0.1", "localhost"} | ({urllib.parse.urlparse(public).hostname} if public else set())
+
+
 TOKEN = _token()
+PUBLIC_URL = _public_url()  # e.g. https://my-pc.tail1234.ts.net
 HOOK_TOKEN_FILE = os.path.join(os.path.dirname(HERE), "memory", "hook_token")  # this run's TOKEN, for claude_hooks.py
-HOSTS = {"127.0.0.1", "localhost"} | ({urllib.parse.urlparse(PUBLIC_URL).hostname} if PUBLIC_URL else set())
+HOSTS = _hosts(PUBLIC_URL)
+
+
+def set_public_url(public: str) -> None:
+    """This PC's Tailscale address changed while Jarvis was running (tools/health.py noticed)."""
+    global PUBLIC_URL, HOSTS
+    PUBLIC_URL, HOSTS = public, _hosts(public)
 
 _server: ThreadingHTTPServer | None = None
 _respond = None  # main.respond, so the command box works like talking to Jarvis

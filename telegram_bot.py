@@ -5,7 +5,7 @@ is listened to; everyone else is ignored. Risky actions ask you with Yes/No butt
 bot sends what each action actually reported, plus a screenshot when something on screen changed, so you
 can check it was done right.
 
-Commands: /stop (stop the current task), /screenshot [left|right|main|all], /status, /dashboard,
+Commands: /stop (stop the current task), /screenshot [left|right|main|all], /status, /health, /dashboard,
 /restart [team|all], /off, /help
 """
 import io
@@ -43,7 +43,8 @@ HELP = ("Message me like you'd talk to Jarvis (text or a voice note), e.g. \"ope
         "Your agents write to you here too. Swipe-reply to an agent's message to answer it, tap Yes/No on its "
         "approvals, or just ask me (\"tell the Trade Analyst I'm off Friday\").\n\n"
         "/stop - stop what I'm doing\n/screenshot - see your screen (add left, right, main or all)\n"
-        "/status - CPU, memory and open apps\n/dashboard - a link to the agent dashboard\n"
+        "/status - CPU, memory and open apps\n/health - check that everything I need works\n"
+        "/dashboard - a link to the agent dashboard\n"
         "/restart - restart Jarvis (/restart team: the agent team, /restart all: both)\n"
         "/off - turn Jarvis off on the PC\n/help - this message")
 
@@ -56,6 +57,7 @@ COMMANDS = [
     ("stop", "Stop what Jarvis is doing"),
     ("screenshot", "See your screen (add left, right, main or all)"),
     ("status", "CPU, memory and open apps"),
+    ("health", "Check that everything Jarvis needs works"),
     ("dashboard", "Link to the agent dashboard"),
     ("help", "What Jarvis can do"),
 ]
@@ -449,14 +451,19 @@ class PhoneJarvis:
 
             apps = sorted({system._app_label(w) for w in system._app_windows()})
             self.send(f"{system.system_info()}\nOpen apps: {', '.join(apps) or 'none'}")
+        elif command == "/health":
+            from tools import health
+
+            self.send("🩺 Checking...")
+            threading.Thread(target=lambda: self.send(health.check_health()), daemon=True).start()
         elif command == "/dashboard":
             from dashboard import server
 
             link = server.public_url()
             self.send(f"🖥 Your agent dashboard: {link}\n\nKeep this link private: it controls Jarvis." if link else
                       "The dashboard only opens on the PC right now. To open it from your phone, install Tailscale on "
-                      "the PC and your phone, run `tailscale serve --bg 8765` on the PC, and put the https address it "
-                      "shows in .env as JARVIS_DASHBOARD_URL. Then restart Jarvis and send /dashboard again.")
+                      "the PC and your phone (same account), set JARVIS_DASHBOARD_URL=auto in .env, then send "
+                      "/restart and /dashboard again. /health says if anything's missing.")
         elif command == "/on":
             self.send("Jarvis is already on. 👍")
         elif command == "/restart":
