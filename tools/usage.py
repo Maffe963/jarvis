@@ -23,11 +23,11 @@ _lock = threading.Lock()
 
 
 @contextlib.contextmanager
-def _shared_lock():
+def _shared_lock(path: str = LOG_FILE + ".lock"):
     """Jarvis and the team service both write these files: one at a time, across both processes."""
     with _lock:
-        os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
-        with open(LOG_FILE + ".lock", "a+b") as handle:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a+b") as handle:
             if os.name == "nt":
                 import msvcrt
                 handle.seek(0)

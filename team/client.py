@@ -268,7 +268,7 @@ def send_dashboard_link() -> str:
     link = server.public_url()
     if not link:
         return ("The dashboard can only be opened on the PC right now. To open it from the phone, set up Tailscale "
-                "and JARVIS_DASHBOARD_URL (see the README).")
+                "and JARVIS_DASHBOARD_URL=auto (see the README); check_health says what's missing.")
     bot = phone._bot()
     if bot is None or bot.chat_id is None:
         return "Phone control isn't on, so I can't send the link to the phone."
