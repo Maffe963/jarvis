@@ -5,7 +5,8 @@ is listened to; everyone else is ignored. Risky actions ask you with Yes/No butt
 bot sends what each action actually reported, plus a screenshot when something on screen changed, so you
 can check it was done right.
 
-Commands: /stop (stop the current task), /screenshot [left|right|main|all], /status, /health, /dashboard,
+Commands: /stop (stop the current task), /screenshot [left|right|main|all], /voice [on|off], /status, /health,
+/dashboard,
 /restart [team|all], /off, /help
 """
 import io
@@ -43,6 +44,7 @@ HELP = ("Message me like you'd talk to Jarvis (text or a voice note), e.g. \"ope
         "Your agents write to you here too. Swipe-reply to an agent's message to answer it, tap Yes/No on its "
         "approvals, or just ask me (\"tell the Trade Analyst I'm off Friday\").\n\n"
         "/stop - stop what I'm doing\n/screenshot - see your screen (add left, right, main or all)\n"
+        "/voice off - stop listening for 'hey Jarvis' (/voice on to turn it back on)\n"
         "/status - CPU, memory and open apps\n/health - check that everything I need works\n"
         "/dashboard - a link to the agent dashboard\n"
         "/restart - restart Jarvis (/restart team: the agent team, /restart all: both)\n"
@@ -56,6 +58,7 @@ COMMANDS = [
     ("restart", "Restart Jarvis (add team or all)"),
     ("stop", "Stop what Jarvis is doing"),
     ("screenshot", "See your screen (add left, right, main or all)"),
+    ("voice", "Voice activation: /voice on or /voice off"),
     ("status", "CPU, memory and open apps"),
     ("health", "Check that everything Jarvis needs works"),
     ("dashboard", "Link to the agent dashboard"),
@@ -451,6 +454,15 @@ class PhoneJarvis:
 
             apps = sorted({system._app_label(w) for w in system._app_windows()})
             self.send(f"{system.system_info()}\nOpen apps: {', '.join(apps) or 'none'}")
+        elif command == "/voice":
+            from tools import voice_settings
+            from voice import mic
+
+            wanted = arg.strip().lower()
+            if wanted in ("on", "off"):
+                self.send(("🎙 " if wanted == "on" else "🔇 ") + voice_settings.set_listening(wanted == "on"))
+            else:
+                self.send(f"Voice activation is {'on' if mic.listening() else 'off'}. Send /voice on or /voice off.")
         elif command == "/health":
             from tools import health
 

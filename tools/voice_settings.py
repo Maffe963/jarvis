@@ -67,6 +67,19 @@ def set_voice(name: str = "", rate: int | None = None) -> str:
     return "Done: " + ", ".join(said) + ". The next thing you say will use it."
 
 
+def set_listening(listening: bool) -> str:
+    import sys
+
+    from voice import mic
+
+    if "--remote" in sys.argv or "--text" in sys.argv:
+        return "Voice is already off: Jarvis is running without the microphone (phone/text only)."
+    mic.set_listening(bool(listening))
+    return ("Voice activation is on: say 'hey Jarvis'." if listening else
+            "Voice activation is off: I won't listen for 'hey Jarvis' until it's turned back on (tray icon, "
+            "/voice on in Telegram, or the dashboard), even after a restart.")
+
+
 TOOLS = [
     {
         "name": "list_voices",
@@ -89,4 +102,11 @@ TOOLS = [
     },
 ]
 
-TOOL_MAP = {"list_voices": list_voices, "set_voice": set_voice}
+TOOLS.append({
+    "name": "set_listening",
+    "description": "Turn voice activation ('hey Jarvis') off or on. Off, the microphone isn't listened to at all "
+                   "until it's turned back on; it stays that way across restarts. Use for 'stop listening', "
+                   "'turn off voice activation', 'mute yourself', or 'start listening again'.",
+    "input_schema": {"type": "object", "properties": {"listening": {"type": "boolean"}}, "required": ["listening"]},
+})
+TOOL_MAP = {"list_voices": list_voices, "set_voice": set_voice, "set_listening": set_listening}
