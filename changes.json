@@ -4,7 +4,7 @@
     {
       "date": "2026-12-01",
       "title": "Detailed flight lists from the Travel Planner",
-      "detail": "Ask the Travel Planner for flights and you get a numbered list, best value first: times, stops and duration, the cash price for each cabin, the estimated points through every airline program your Chase and Amex points can reach, cents per point, a booking link, and which transfer to make. Points prices are estimates from the award charts (no paid service), so it reminds you to check the seat before transferring."
+      "detail": "Ask the Travel Planner for flights and it first checks which airlines have hubs at each end (and nearby airports), then you get a numbered list, best value first: times, stops and duration, the cash price for each cabin, the estimated points through every airline program your Chase and Amex points can reach, cents per point, a booking link, and which transfer to make. Points prices are estimates from the award charts (no paid service), so it reminds you to check the seat before transferring."
     },
     {
       "date": "2026-11-30",

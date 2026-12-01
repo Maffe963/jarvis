@@ -1017,6 +1017,32 @@ AIRLINE_NAMES = {"aa": "american", "ua": "united", "dl": "delta", "b6": "jetblue
                  "ey": "etihad", "cx": "cathay", "tk": "turkish", "vs": "virgin atlantic", "ac": "air canada",
                  "ib": "iberia", "ei": "aer lingus", "am": "aeromexico", "nz": "air new zealand", "tp": "tap"}
 
+# Airline hubs and big focus cities (where an airline has the most nonstops, times and fares to choose from), and
+# airports that serve the same area. Networks shift: a starting point, checked with web_search when it matters.
+HUBS = {
+    "American": ["DFW", "CLT", "MIA", "PHL", "PHX", "ORD", "DCA", "LAX", "JFK", "LGA"],
+    "Delta": ["ATL", "DTW", "MSP", "SLC", "JFK", "LGA", "LAX", "SEA", "BOS"],
+    "United": ["ORD", "DEN", "IAH", "EWR", "SFO", "IAD", "LAX"],
+    "Southwest (bases, no hubs)": ["MDW", "BWI", "LAS", "DEN", "DAL", "HOU", "PHX", "MCO", "BNA", "ATL", "OAK"],
+    "JetBlue (focus cities)": ["JFK", "BOS", "FLL", "MCO", "SJU"],
+    "Alaska/Hawaiian": ["SEA", "PDX", "ANC", "SFO", "LAX", "SAN", "HNL"],
+    "Spirit (bases)": ["FLL", "MCO", "LAS", "DTW"],
+    "Frontier (bases)": ["DEN", "MCO", "LAS", "PHL", "ATL"],
+    "Air Canada": ["YYZ", "YUL", "YVR", "YYC"],
+    "Aeromexico": ["MEX"], "Copa": ["PTY"], "Avianca": ["BOG", "SAL"], "LATAM": ["GRU", "SCL", "LIM"],
+    "British Airways": ["LHR", "LGW"], "Virgin Atlantic": ["LHR", "MAN"], "Aer Lingus": ["DUB"],
+    "Air France": ["CDG"], "KLM": ["AMS"], "Lufthansa": ["FRA", "MUC"], "Swiss": ["ZRH"], "Iberia": ["MAD"],
+    "TAP": ["LIS"], "ITA": ["FCO"], "Turkish": ["IST"], "Icelandair": ["KEF"], "Finnair": ["HEL"],
+    "Emirates": ["DXB"], "Qatar": ["DOH"], "Etihad": ["AUH"],
+    "Singapore": ["SIN"], "Cathay Pacific": ["HKG"], "ANA": ["HND", "NRT"], "Japan Airlines": ["HND", "NRT"],
+    "Korean Air": ["ICN"], "EVA Air": ["TPE"], "Qantas": ["SYD", "MEL"], "Air New Zealand": ["AKL"],
+}
+METRO_AIRPORTS = [["BOS", "PVD", "MHT"], ["JFK", "LGA", "EWR", "HPN"], ["DCA", "IAD", "BWI"], ["ORD", "MDW"],
+                  ["SFO", "OAK", "SJC"], ["LAX", "BUR", "LGB", "SNA", "ONT"], ["MIA", "FLL", "PBI"],
+                  ["IAH", "HOU"], ["DFW", "DAL"], ["SEA", "PAE"], ["MCO", "SFB"], ["TPA", "PIE"],
+                  ["LHR", "LGW", "STN", "LTN", "LCY"], ["CDG", "ORY"], ["HND", "NRT"], ["FCO", "CIA"],
+                  ["MXP", "LIN", "BGY"], ["YYZ", "YTZ"], ["ICN", "GMP"], ["TPE", "TSA"]]
+
 
 def _travel_state() -> dict:
     try:
@@ -1255,6 +1281,26 @@ def _travel_tools(agent) -> dict:
                 "'<program> award chart <route>' for the numbers), plus taxes and fees, and mark them as estimates. "
                 "Partners and ratios change: confirm before advising a transfer.")
 
+    def hubs(i: dict) -> str:
+        lines = []
+        for code in re.findall(r"[A-Za-z]{3}", str(i.get("airports", ""))):
+            code = code.upper()
+            here = [airline for airline, codes in HUBS.items() if code in codes]
+            nearby = next((m for m in METRO_AIRPORTS if code in m), [])
+            line = f"{code}: " + (f"hub or base for {', '.join(here)}" if here else "no airline hub (fewer nonstops; "
+                                                                                     "expect connections)")
+            others = [f"{c} ({', '.join(a for a, codes in HUBS.items() if c in codes) or 'no hub'})"
+                      for c in nearby if c != code]
+            lines.append(line + (f". Same area: {'; '.join(others)}" if others else ""))
+        airline = str(i.get("airline", "")).strip()
+        if airline:
+            name = AIRLINE_NAMES.get(airline.lower(), airline).lower()
+            found = {a: c for a, c in HUBS.items() if name in a.lower()}
+            lines.extend(f"{a} hubs: {', '.join(c)}" for a, c in found.items())
+            if not found:
+                lines.append(f"No hubs on file for {airline}: web_search it.")
+        return "\n".join(lines) or "Give airport codes (e.g. 'BOS, LAX') or an airline."
+
     return {
         "transfer_bonuses": (_tool("transfer_bonuses", "Current transfer bonuses from Chase Ultimate Rewards and Amex "
                                    "Membership Rewards (and other banks with all_banks) to airlines and hotels, from "
@@ -1268,6 +1314,12 @@ def _travel_tools(agent) -> dict:
                                {"kind": {"type": "string", "description": "flights or points"},
                                 "match": {"type": "string", "description": "Comma-separated, e.g. 'Boston, BOS, Tokyo'"},
                                 "new_only": {"type": "boolean"}, "days": {"type": "integer"}}), travel_deals),
+        "airline_hubs": (_tool("airline_hubs", "Which airlines have a hub or big base at airports (they have the "
+                               "most nonstops, times and fares there), the other airports serving the same area, and "
+                               "an airline's hubs (good connecting points).",
+                               {"airports": {"type": "string", "description": "Airport codes, e.g. 'BOS, LAX'"},
+                                "airline": {"type": "string", "description": "Optional: an airline, e.g. 'United'"}}),
+                         hubs),
         "award_options": (_tool("award_options", "Which airline programs can book flights on an airline with the "
                                 "user's Chase and Amex points (transfer ratios, their balances, how each prices "
                                 "awards), to estimate the points cost of a flight in each cabin.",
