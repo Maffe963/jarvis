@@ -60,6 +60,7 @@
   .item.jar { border-left-color: var(--accent); background: var(--item-jarvis-bg); } .item.warn { border-left-color: var(--bad); }
   .item .more { color: var(--accent); font-size: 12px; text-decoration: none; }
   .item .txt a, #drawer pre a { color: var(--accent); text-decoration: underline; word-break: break-all; }
+  .item .txt { white-space: pre-line; }   /* keep the agents' line breaks: lists and blocks, not one paragraph */
   footer { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px 20px; border-top: var(--border); background: var(--footer-bg); }
   /* attaching files to a command (or to a message for an agent) */
   .attach { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 42px; cursor: pointer; font-size: 18px;

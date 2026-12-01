@@ -539,6 +539,11 @@ def travel_and_safety() -> None:
         check("airline_hubs knows Boston's airlines", "Delta" in tools["airline_hubs"]({"airports": "BOS"}))
     finally:
         standing._travel_state = real_state
+    from team import agents
+
+    check("agents are told how to lay out messages", "one item per" in agents.STYLE)
+    with open(os.path.join(ROOT, "agents", "turk.json"), encoding="utf-8") as f:
+        check("Turk has its tidy travel layout", "BEST PICK" in json.load(f)["Turk"]["instructions"])
 
 if __name__ == "__main__":
     os.environ.pop("JARVIS_QUIET_HOURS", None)

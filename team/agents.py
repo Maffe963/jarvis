@@ -54,6 +54,14 @@ complete, call finish with your final result: complete and well organised, plain
 finish you stop, so make sure the result stands on its own. If you're waiting on a teammate, just end your turn;
 their message will come to you. If your part was to hand something to a teammate and you've done that (and
 nobody needs more from you), call finish with a short note of what you handed over."""
+STYLE = """
+
+How your messages look (the user reads them on their phone): lead with the answer, not with how you found it. Use
+short sections, each starting with an emoji and a few words in capitals (e.g. "📅 CHEAPEST TIMES"), one item per
+line, and a blank line between sections and between items that take more than one line. Keep a message to about 15
+lines (a finished report for a bigger job can be longer, in the same layout); if there's more, give the most useful
+part and offer the rest ("want business class too?"). No process narration,
+no apologies, and at most one short line of caveats. Don't mention what you can't do unless they asked for it."""
 LINKS = """
 
 Links: whenever you mention something you found online (a flight, a place to stay, a job, a product, an article),
@@ -387,7 +395,7 @@ class Agent:
         from tools import background
 
         team = ", ".join(f"{a.name} ({a.role})" for a in active() if a is not self) or "none yet"
-        prompt = PROMPT.format(name=self.name, role=self.role, team=team) + LINKS
+        prompt = PROMPT.format(name=self.name, role=self.role, team=team) + STYLE + LINKS
         allowed = REVIEWER_TOOLS if self.kind == "reviewer" else background.ALLOWED
         if self.parent:  # never more than its specialist may use
             allowed = set(standing.definition(self.parent).get("tools", [])) & background.ALLOWED | EVERY_AGENT
@@ -481,7 +489,7 @@ def _standing_turn(agent: "Agent", message: str, lane: bool = False) -> str:
     team = ", ".join(f"{a.name} ({a.role})" for a in active() if a is not agent) or "none"
     prompt = STANDING_PROMPT.format(name=agent.name, role=agent.role, task=spec.get("instructions", agent.task),
                                     notebook=standing.notebook_for_prompt(agent.name),
-                                    team=team, today=time.strftime("%A, %B %d, %Y")) + LINKS
+                                    team=team, today=time.strftime("%A, %B %d, %Y")) + STYLE + LINKS
     allowed = set(spec.get("tools", [])) & background.ALLOWED | EVERY_AGENT  # never more than task agents get
     model, effort = brain.tier(job_depth(spec, message))
     session = brain.ClaudeCodeSession(prompt, allowed, agent.cancelled, agent.log, agent._tools(),
