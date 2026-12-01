@@ -956,13 +956,21 @@ POINTS_FEEDS = {"Doctor of Credit": "https://www.doctorofcredit.com/feed/",
 BONUS_WORDS = re.compile(r"transfer bonus|bonus (?:when|on|for) (?:you )?transfer|% (?:bonus|more)\b.*transfer|"
                          r"transfer.*\d+% bonus", re.I)
 BANK_WORDS = re.compile(r"chase|ultimate rewards|amex|american express|membership rewards", re.I)
-# Rough "good redemption" lines, in cents per point (a redemption above it beats just using cash). Valuations shift;
-# they're a sanity check, not gospel.
-POINT_VALUE = {"chase": 1.5, "ultimate rewards": 1.5, "amex": 1.5, "membership rewards": 1.5, "hyatt": 1.7,
-               "marriott": 0.7, "bonvoy": 0.7, "hilton": 0.45, "ihg": 0.5, "choice": 0.6, "aeroplan": 1.3,
-               "flying blue": 1.3, "avios": 1.3, "british airways": 1.3, "virgin": 1.3, "united": 1.2, "delta": 1.1,
-               "southwest": 1.3, "jetblue": 1.3, "ana": 1.4, "singapore": 1.3, "emirates": 1.1, "lifemiles": 1.4}
+# What points are worth, in cents per point: roughly the published valuations (The Points Guy runs higher, NerdWallet
+# lower). A redemption at or above its program's value is good; well below isn't worth the points. Valuations shift
+# a little each year; they're a yardstick, not gospel.
+POINT_VALUE = {"chase": 1.7, "ultimate rewards": 1.7, "amex": 1.6, "membership rewards": 1.6, "hyatt": 1.7,
+               "marriott": 0.7, "bonvoy": 0.7, "hilton": 0.45, "ihg": 0.5, "choice": 0.6, "aeroplan": 1.4,
+               "flying blue": 1.2, "avios": 1.3, "british airways": 1.3, "iberia": 1.3, "aer lingus": 1.3,
+               "qatar": 1.3, "virgin": 1.4, "united": 1.25, "mileageplus": 1.25, "delta": 1.1, "skymiles": 1.1,
+               "southwest": 1.3, "jetblue": 1.3, "ana": 1.4, "singapore": 1.3, "krisflyer": 1.3, "emirates": 1.1,
+               "lifemiles": 1.4, "aeromexico": 1.2, "cathay": 1.2, "asia miles": 1.2, "qantas": 1.2, "etihad": 1.3}
 DEFAULT_POINT_VALUE = 1.2
+# Chase and Amex points used through the card's own travel site are worth about this much with no transfer at all, so
+# a transfer that gets less is never worth it (Chase Sapphire Reserve's Points Boost can give more on some bookings;
+# the user's notebook can say what their card gets).
+PORTAL_VALUE = 1.0
+TRANSFERABLE_VALUE = 1.5  # the bar for moving Chase or Amex points into a program: below it, keep them flexible
 
 
 # Where Chase Ultimate Rewards and Amex Membership Rewards points can go, and which airlines each program books.
@@ -1238,18 +1246,31 @@ def _travel_tools(agent) -> dict:
         try:
             cash, points = float(i.get("cash_price") or 0), float(i.get("points") or 0)
             fees = float(i.get("taxes_fees") or 0)
+            portal = float(i.get("portal_value") or PORTAL_VALUE)
         except (TypeError, ValueError):
-            return "cash_price, points and taxes_fees must be numbers."
+            return "cash_price, points, taxes_fees and portal_value must be numbers."
         if cash <= 0 or points <= 0:
             return "Give the cash price of the same booking and the points it costs."
         cpp = (cash - fees) / points * 100
         program = str(i.get("program", "")).lower()
-        line = next((v for k, v in POINT_VALUE.items() if k in program), DEFAULT_POINT_VALUE)
-        verdict = ("excellent" if cpp >= line * 1.5 else "good" if cpp >= line else "poor: pay cash (or use cash and "
-                   "points elsewhere)")
-        return (f"{cpp:.2f} cents per point (${cash:,.0f} cash vs {points:,.0f} points + ${fees:,.0f} fees). "
-                f"Rough bar for {program or 'these points'}: {line} c/pt, so this is {verdict}. "
-                f"Points also earn nothing back, while cash bookings earn points and elite credit: weigh that too.")
+        own = next((v for k, v in POINT_VALUE.items() if k in program), DEFAULT_POINT_VALUE)
+        transferred = bool(i.get("transferred"))  # paid with Chase/Amex points moved into the program
+        bar = max(own, TRANSFERABLE_VALUE) if transferred else own
+        floor = portal if transferred else own * 0.75
+        worth_up_to = (cash - fees) / bar * 100
+        if cpp >= bar * 1.3:
+            verdict = "✅ excellent: a great use of points"
+        elif cpp >= bar:
+            verdict = "✅ good: worth using points"
+        elif cpp >= floor:
+            verdict = "⚠️ weak: pay cash unless they're short on cash or the points are piling up"
+        else:
+            verdict = ("❌ not worth it: " + (f"the Chase/Amex travel site gives {portal:.1f}¢ with no transfer, and cash "
+                       "earns points" if transferred else "pay cash and keep the points for a better trip"))
+        return (f"{cpp:.2f}¢ per point (${cash:,.0f} cash vs {points:,.0f} points + ${fees:,.0f} fees): {verdict}. "
+                f"Bar: {bar:.1f}¢ for {'Chase/Amex points transferred to ' if transferred else ''}"
+                f"{program or 'these points'}, so it's worth it at up to about {worth_up_to:,.0f} points.")
+
     def award_options(i: dict) -> str:
         wanted = str(i.get("airline", "")).strip().lower()
         if not wanted:
@@ -1330,11 +1351,18 @@ def _travel_tools(agent) -> dict:
                                 {"program": TEXT, "balance": {"type": "number"},
                                  "note": {"type": "string", "description": "e.g. which card earns it, or an expiry"}},
                                 ["program", "balance"]), points_update),
-        "award_value": (_tool("award_value", "Cents-per-point value of a points booking compared with its cash price, "
-                              "and whether that's a good use of the points.",
+        "award_value": (_tool("award_value", "Whether a points price is worth it: cents per point against the cash "
+                              "price of the same flight or stay, judged against what those points are worth (and, for "
+                              "Chase/Amex points transferred in, against simply using them on the card's travel site), "
+                              "plus the most points it's worth paying. Use on every points option.",
                               {"cash_price": {"type": "number", "description": "Total cash price, USD"},
                                "points": {"type": "number"}, "taxes_fees": {"type": "number"},
-                               "program": TEXT}, ["cash_price", "points"]), award_value),
+                               "program": TEXT,
+                               "transferred": {"type": "boolean", "description": "Paid with Chase or Amex points "
+                                               "transferred into the program (not miles they already have there)"},
+                               "portal_value": {"type": "number", "description": "Cents per point their card gets on "
+                                                "its own travel site, if more than 1 (e.g. a Points Boost booking)"}},
+                              ["cash_price", "points"]), award_value),
         "travel_search_links": (_tool("travel_search_links", "Ready-made search links for flights (Google Flights, "
                                       "Kayak, Skyscanner) and stays (Airbnb, Booking.com, Google Hotels, Vrbo) for a "
                                       "trip, for the user to open and book themselves.",
