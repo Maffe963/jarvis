@@ -12,6 +12,7 @@ Downloads\\From phone and handed to that agent. Commands: /new, /team, /stop, /r
 Without a team bot, agents' questions and results go to your Jarvis bot chat instead (send-only, so approvals
 are answered on the dashboard there).
 """
+import html
 import json
 import os
 import re
@@ -128,7 +129,7 @@ class TeamBot:
             if thread:
                 params["message_thread_id"] = thread
             try:
-                sent = self._call("sendMessage", **params)
+                sent = _send_part(self._call, params)
             except Exception as e:
                 if thread and "thread" in str(e).lower():  # the topic was deleted: post in General instead
                     return self.post(text, None, quiet, **extra)
@@ -522,6 +523,34 @@ class TeamBot:
         print("[team telegram] on" + ("" if self.chat_id else " (send /setup in your team group to finish)"))
 
 
+# A paragraph that starts with a number emoji (1️⃣ 2️⃣ ... 🔟) is one item of a list the user scans (a flight, a
+# listing): on Telegram it's shown as its own block (a quote box), so each stands apart from the rest.
+CARD = re.compile("^(?:[0-9]\ufe0f?\u20e3|\U0001f51f)")
+
+
+def _as_html(text: str) -> str | None:
+    """`text` as Telegram HTML with each numbered item in its own block, or None when it has no such items."""
+    paragraphs = re.split(r"\n[ \t]*\n", text)
+    if not any(CARD.match(p.strip()) for p in paragraphs):
+        return None
+    out = []
+    for p in paragraphs:
+        escaped = html.escape(p.strip("\n"), quote=False)
+        out.append(f"<blockquote>{escaped}</blockquote>" if CARD.match(p.strip()) else escaped)
+    return "\n\n".join(out)
+
+
+def _send_part(call, params: dict) -> dict:
+    """sendMessage, with numbered items as blocks; plain text again if Telegram won't take the HTML."""
+    shaped = _as_html(params["text"])
+    if shaped:
+        try:
+            return call("sendMessage", **{**params, "text": shaped, "parse_mode": "HTML"})
+        except Exception as e:
+            print(f"[team telegram] blocks didn't work ({e}); sending it plain")
+    return call("sendMessage", **params)
+
+
 # Agent messages in your Jarvis chat start like telegram_bot.AGENT_HEADS, so replying to one reaches that agent.
 REPLY_HINT = "\n\n(Reply to this message to answer {name}.)"
 
@@ -546,7 +575,7 @@ class OneChat:
             if quiet:
                 params["disable_notification"] = True
             try:
-                sent = self.api.call("sendMessage", **params)
+                sent = _send_part(self.api.call, params)
             except Exception as e:
                 print(f"[team telegram] couldn't send: {e}")
                 return None
