@@ -2,6 +2,11 @@
   "_about": "What's changed in Jarvis and what's planned, shown in the dashboard's Changes tab and the 9am morning report. Update it with every change: add to 'done' (newest first) and move or add items in 'planned'.",
   "done": [
     {
+      "date": "2026-12-01",
+      "title": "Dashboard opens when you start Jarvis",
+      "detail": "Starting Jarvis opens the dashboard in your browser. Restarts, updates and starting him from Telegram don't, so you don't get extra tabs. JARVIS_OPEN_DASHBOARD=off turns it off."
+    },
+    {
       "date": "2026-11-30",
       "title": "Jarvis checks himself",
       "detail": "When something breaks (Claude signed out or at its limit, Telegram, the agent team, Tailscale, the dashboard link, Google Calendar, Spotify) Jarvis tells you once on Telegram with the exact fix, and again when it's fixed. /health or \"check yourself\" shows everything. The dashboard finds the PC's Tailscale address on its own, so renaming the PC no longer breaks the link. Offline, Jarvis says what he can't do instead of showing gibberish."

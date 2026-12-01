@@ -257,11 +257,21 @@ def start_phone():
     return telegram_bot.start(respond, load_history, cancel_task, tray.turn_off)
 
 
+# Started by you (not by a restart, an update or Telegram's /on): the dashboard opens in your browser.
+OPENED_BY_USER = not (os.environ.get("JARVIS_RESTART_NOTE") or os.environ.get("JARVIS_STARTED_FROM_PHONE"))
+
+
 def start_dashboard() -> None:
-    """The live agent dashboard (http://127.0.0.1:8765, opened with a secret link: say 'open the dashboard')."""
+    """The live agent dashboard (http://127.0.0.1:8765, opened with a secret link: say 'open the dashboard').
+    It opens in the browser when you start Jarvis yourself, unless JARVIS_OPEN_DASHBOARD=off."""
     from dashboard import server
 
-    server.start(respond)
+    link = server.start(respond)
+    wanted = os.environ.get("JARVIS_OPEN_DASHBOARD", "on").strip().lower() not in ("off", "no", "0", "false")
+    if link and wanted and OPENED_BY_USER:
+        import webbrowser
+
+        threading.Thread(target=webbrowser.open, args=(link,), daemon=True).start()
 
 
 def start_team(say) -> None:
