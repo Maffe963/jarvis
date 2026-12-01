@@ -2,6 +2,11 @@
   "_about": "What's changed in Jarvis and what's planned, shown in the dashboard's Changes tab and the 9am morning report. Update it with every change: add to 'done' (newest first) and move or add items in 'planned'.",
   "done": [
     {
+      "date": "2026-12-01",
+      "title": "Agents send you links",
+      "detail": "Agents now give a direct link for everything they find (flights get a Google Flights or Kayak search link when there's no exact page), can open and read web pages to check prices and details, and when you ask an agent something its full answer comes to your Telegram chat instead of a cut-off line on the dashboard. Links in the dashboard are clickable."
+    },
+    {
       "date": "2026-11-30",
       "title": "Jarvis checks himself",
       "detail": "When something breaks (Claude signed out or at its limit, Telegram, the agent team, Tailscale, the dashboard link, Google Calendar, Spotify) Jarvis tells you once on Telegram with the exact fix, and again when it's fixed. /health or \"check yourself\" shows everything. The dashboard finds the PC's Tailscale address on its own, so renaming the PC no longer breaks the link. Offline, Jarvis says what he can't do instead of showing gibberish."
