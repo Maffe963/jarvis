@@ -965,6 +965,59 @@ POINT_VALUE = {"chase": 1.5, "ultimate rewards": 1.5, "amex": 1.5, "membership r
 DEFAULT_POINT_VALUE = 1.2
 
 
+# Where Chase Ultimate Rewards and Amex Membership Rewards points can go, and which airlines each program books.
+# Programs change their partners and ratios: these are a starting point the Travel Planner checks with web_search
+# before telling the user to transfer anything. Ratios are bank points : program points.
+STAR = ["united", "lufthansa", "swiss", "austrian", "brussels", "ana", "singapore", "turkish", "tap", "lot", "eva",
+        "air new zealand", "avianca", "copa", "ethiopian", "egyptair", "air china", "asiana", "thai", "air india",
+        "scandinavian", "sas", "aegean", "croatia", "shenzhen", "air canada"]
+SKYTEAM = ["delta", "air france", "klm", "virgin atlantic", "korean", "aeromexico", "china airlines", "china eastern",
+           "kenya", "saudia", "garuda", "vietnam", "ita", "middle east", "tarom", "xiamen", "aerolineas", "air europa"]
+ONEWORLD = ["american", "british airways", "iberia", "qatar", "japan airlines", "jal", "cathay", "finnair",
+            "alaska", "qantas", "royal jordanian", "malaysia", "srilankan", "royal air maroc", "fiji", "aer lingus"]
+AWARD_PROGRAMS = {
+    # program: (banks that transfer there with the ratio, airlines it books, how it prices awards)
+    "Air Canada Aeroplan": ({"Chase": "1:1", "Amex": "1:1"}, STAR + ["emirates", "etihad", "gulf air", "azul"],
+                            "distance bands within regions (fixed chart for partners, dynamic for Air Canada); no fuel "
+                            "surcharges on most partners"),
+    "United MileagePlus": ({"Chase": "1:1"}, STAR + ["aer lingus", "emirates", "jetblue"],
+                           "dynamic for United flights (cheaper with saver space), mostly fixed for partners"),
+    "Avianca LifeMiles": ({"Amex": "1:1"}, STAR, "zone chart, no fuel surcharges; frequent sales"),
+    "ANA Mileage Club": ({"Amex": "1:1"}, STAR + ["virgin atlantic", "etihad", "garuda"],
+                         "round trips only, zone chart with seasons; very cheap business class to Japan/Europe"),
+    "Singapore KrisFlyer": ({"Chase": "1:1", "Amex": "1:1"}, STAR, "fixed chart for Saver awards, cheapest on Singapore's "
+                            "own flights"),
+    "Air France-KLM Flying Blue": ({"Chase": "1:1", "Amex": "1:1"}, SKYTEAM, "dynamic, with monthly Promo Rewards "
+                                   "(20-50% off); fuel surcharges on Air France/KLM long-haul"),
+    "Delta SkyMiles": ({"Amex": "1:1"}, SKYTEAM, "dynamic, roughly 1.1-1.3 cents per mile of the cash fare"),
+    "Virgin Atlantic Flying Club": ({"Chase": "1:1", "Amex": "1:1"}, ["virgin atlantic", "delta", "air france", "klm",
+                                    "ana", "air new zealand", "south african", "singapore"],
+                                    "fixed chart for partners (great for Delta domestic and ANA business), dynamic "
+                                    "for Virgin's own flights with surcharges"),
+    "Aeromexico Club Premier": ({"Amex": "1:1.6"}, SKYTEAM, "zone chart"),
+    "British Airways Avios": ({"Chase": "1:1", "Amex": "1:1"}, ONEWORLD, "distance-based per flight, off-peak cheaper; "
+                              "great for short nonstops, high surcharges on BA long-haul"),
+    "Iberia Avios": ({"Chase": "1:1", "Amex": "1:1"}, ["iberia", "american", "british airways", "aer lingus",
+                     "level", "vueling"], "distance-based, off-peak; cheap Iberia business to Spain"),
+    "Aer Lingus Avios": ({"Chase": "1:1", "Amex": "1:1"}, ["aer lingus", "british airways", "iberia"],
+                         "distance-based, off-peak; cheap US-Ireland"),
+    "Qatar Avios": ({"Amex": "1:1"}, ONEWORLD, "distance-based; Qsuites business for fewer Avios than BA"),
+    "Cathay Asia Miles": ({"Amex": "1:0.8"}, ONEWORLD, "distance-based"),
+    "Qantas Frequent Flyer": ({"Amex": "1:1"}, ONEWORLD + ["emirates"], "distance-based"),
+    "Etihad Guest": ({"Amex": "1:1"}, ["etihad", "american"], "fixed chart for partners, good for American flights"),
+    "Emirates Skywards": ({"Chase": "1:1", "Amex": "1:0.8"}, ["emirates", "qantas", "jetblue"],
+                          "fixed with high surcharges; rarely the best value"),
+    "JetBlue TrueBlue": ({"Chase": "1:1", "Amex": "1:0.8"}, ["jetblue"], "tied to the cash fare, about 1.3-1.4 cents "
+                         "per point"),
+    "Southwest Rapid Rewards": ({"Chase": "1:1"}, ["southwest"], "tied to the cash fare, about 1.3-1.5 cents per point"),
+}
+AIRLINE_NAMES = {"aa": "american", "ua": "united", "dl": "delta", "b6": "jetblue", "wn": "southwest", "as": "alaska",
+                 "ba": "british airways", "af": "air france", "kl": "klm", "lh": "lufthansa", "lx": "swiss",
+                 "nh": "ana", "jl": "japan airlines", "sq": "singapore", "qr": "qatar", "ek": "emirates",
+                 "ey": "etihad", "cx": "cathay", "tk": "turkish", "vs": "virgin atlantic", "ac": "air canada",
+                 "ib": "iberia", "ei": "aer lingus", "am": "aeromexico", "nz": "air new zealand", "tp": "tap"}
+
+
 def _travel_state() -> dict:
     try:
         with open(TRAVEL_FILE, "r", encoding="utf-8") as f:
@@ -1171,6 +1224,37 @@ def _travel_tools(agent) -> dict:
         return (f"{cpp:.2f} cents per point (${cash:,.0f} cash vs {points:,.0f} points + ${fees:,.0f} fees). "
                 f"Rough bar for {program or 'these points'}: {line} c/pt, so this is {verdict}. "
                 f"Points also earn nothing back, while cash bookings earn points and elite credit: weigh that too.")
+    def award_options(i: dict) -> str:
+        wanted = str(i.get("airline", "")).strip().lower()
+        if not wanted:
+            return "Which airline operates the flight? (e.g. Delta, or DL)"
+        airline = AIRLINE_NAMES.get(wanted, wanted)
+        wallet = {name.lower(): w for name, w in _travel_state().get("wallet", {}).items()}
+
+        def balance(bank: str) -> str:
+            words = ("chase", "ultimate") if bank == "Chase" else ("amex", "american express", "membership")
+            found = [w.get("balance", 0) for name, w in wallet.items() if any(x in name for x in words)]
+            return f" (they have {sum(found):,.0f})" if found else ""
+
+        lines = []
+        for program, (banks, airlines, pricing) in AWARD_PROGRAMS.items():
+            if not any(re.search(rf"\b{re.escape(a)}\b", airline) or re.search(rf"\b{re.escape(airline)}\b", a)
+                       for a in airlines):
+                continue
+            key = {w for w in program.lower().split() if len(w) > 3} - {"miles", "club", "guest", "frequent", "flyer",
+                                                                        "rewards", "mileage", "premier", "flying"}
+            own = next((w for name, w in wallet.items() if key & set(name.split())), None)
+            routes = ", ".join(f"{bank} {ratio}{balance(bank)}" for bank, ratio in banks.items())
+            lines.append(f"- {program}: from {routes}" + (f"; already has {own.get('balance', 0):,.0f} there" if own
+                         else "") + f". Pricing: {pricing}.")
+        if not lines:
+            return (f"No Chase or Amex partner books {airline} in my list (it may still be bookable some other way: "
+                    "check with web_search). Pay cash, or use the Chase or Amex travel portal.")
+        return (f"Programs that can book {airline} with Chase/Amex points:\n" + "\n".join(lines) +
+                "\n\nEstimate the points for each cabin from each program's current award chart (web_search "
+                "'<program> award chart <route>' for the numbers), plus taxes and fees, and mark them as estimates. "
+                "Partners and ratios change: confirm before advising a transfer.")
+
     return {
         "transfer_bonuses": (_tool("transfer_bonuses", "Current transfer bonuses from Chase Ultimate Rewards and Amex "
                                    "Membership Rewards (and other banks with all_banks) to airlines and hotels, from "
@@ -1184,6 +1268,11 @@ def _travel_tools(agent) -> dict:
                                {"kind": {"type": "string", "description": "flights or points"},
                                 "match": {"type": "string", "description": "Comma-separated, e.g. 'Boston, BOS, Tokyo'"},
                                 "new_only": {"type": "boolean"}, "days": {"type": "integer"}}), travel_deals),
+        "award_options": (_tool("award_options", "Which airline programs can book flights on an airline with the "
+                                "user's Chase and Amex points (transfer ratios, their balances, how each prices "
+                                "awards), to estimate the points cost of a flight in each cabin.",
+                                {"airline": {"type": "string", "description": "The operating airline, e.g. 'Delta' or 'DL'"}},
+                                ["airline"]), award_options),
         "points_wallet": (_tool("points_wallet", "The user's points and miles balances."), points_wallet),
         "points_update": (_tool("points_update", "Record a points or miles balance the user told you (0 removes it).",
                                 {"program": TEXT, "balance": {"type": "number"},
