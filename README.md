@@ -44,6 +44,12 @@ for your next request without the wake word. It goes back to waiting for "hey Ja
 seconds of quiet, or when you say "that's all" or "go to sleep" (you'll hear a low beep). Say
 "hey Jarvis" while it's talking to cut it off. Say "goodbye" or press Ctrl+C to quit.
 
+**Turning voice activation off:** say "stop listening", untick "Voice activation" on the tray icon, send `/voice off`
+on Telegram, or type "stop listening" in the dashboard. Jarvis then ignores the microphone (the tray icon turns grey)
+until you turn it back on the same ways (`/voice on`, the tray, or "start listening" in the dashboard), even after a
+restart; Telegram and the dashboard keep working. To never use the microphone at all, set `JARVIS_VOICE=off` in
+`.env` (phone and dashboard only; needs Telegram set up).
+
 Jarvis can also set reminders ("remind me tomorrow at 9 to email Professor Lee"). They're kept in
 `memory/reminders.json`, and any that came due while Jarvis was off are announced when it starts.
 
@@ -71,7 +77,9 @@ Settings > Advanced).
 
 Ask Jarvis to put agents on a bigger job ("get a researcher and a writer on a report about home batteries").
 Each agent is its own Claude conversation with a role; they message each other, ask you when they need a
-decision, and finish with a report. Say "open the dashboard" to watch them live.
+decision, and finish with a report. Say "open the dashboard" to watch them live. It also opens on its own when
+you start Jarvis, but not after restarts or updates (`JARVIS_OPEN_DASHBOARD=off` stops that). Agents give a direct
+link for everything they find online and can read web pages (read only: they never sign in, fill in forms or book).
 
 The team runs in its own process (`team_service.py`), which Jarvis starts when it isn't running and which
 keeps going after Jarvis turns off, so agents carry on working and talking to each other. Agents, their

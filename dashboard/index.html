@@ -53,6 +53,7 @@
   .item.res { border-left-color: var(--good); } .item.you { border-left-color: var(--you); }
   .item.jar { border-left-color: var(--accent); background: var(--item-jarvis-bg); } .item.warn { border-left-color: var(--bad); }
   .item .more { color: var(--accent); font-size: 12px; text-decoration: none; }
+  .item .txt a, #drawer pre a { color: var(--accent); text-decoration: underline; word-break: break-all; }
   footer { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px 20px; border-top: var(--border); background: var(--footer-bg); }
   /* attaching files to a command (or to a message for an agent) */
   .attach { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 42px; cursor: pointer; font-size: 18px;
@@ -619,6 +620,17 @@ function el(tag, attrs = {}, parent) {
 function txt(parent, text, attrs) { const t = el("text", attrs, parent); t.textContent = text; return t; }
 function emoji(parent, text, attrs) { return txt(parent, text, { ...attrs, class: "emoji" }); }  // in colour, not black outlines
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c])); }
+// Escaped text with its web addresses as links that open in a new tab (only http/https; a trailing . , ) etc. stays text).
+function linkify(s) {
+  const text = String(s ?? ""), url = /https?:\/\/[^\s<>"']+/g;
+  let out = "", at = 0;
+  for (const m of text.matchAll(url)) {
+    const href = m[0].replace(/[.,;:!?)\]]+$/, "");
+    out += esc(text.slice(at, m.index)) + `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(href)}</a>`;
+    at = m.index + href.length;
+  }
+  return out + esc(text.slice(at));
+}
 function clock(t) { return new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" }); }
 function nameOf(id) { return id === "jarvis" ? T.words.jarvis : id === "user" ? T.words.user : agents[id]?.info.name || id; }
 function spin(parent, seconds, reverse) {
@@ -1210,14 +1222,14 @@ function feed(cls, meta, text, agentId) {
   d.className = "item " + cls; d.dataset.agent = agentId || ""; d.dataset.cat = CATEGORY[cls] || "work"; d.dataset.key = key;
   const long = full.length > 320, color = agentId && agents[agentId] ? T.status[agents[agentId].info.status] : "";
   d.innerHTML = `<div class="meta">${color ? `<span class="who-dot" style="--c:${color}"></span>` : ""}${esc(meta)}</div>` +
-                `<span class="txt">${esc(long ? full.slice(0, 300) + "…" : full)}</span>` + (long ? ` <a href="#" class="more">show more</a>` : "");
+                `<span class="txt">${linkify(long ? full.slice(0, 300) + "…" : full)}</span>` + (long ? ` <a href="#" class="more">show more</a>` : "");
   if (long) d.querySelector(".more").onclick = ev => {
     ev.preventDefault(); const open = ev.target.textContent === "show less";
-    d.querySelector(".txt").textContent = open ? full.slice(0, 300) + "…" : full;
+    d.querySelector(".txt").innerHTML = linkify(open ? full.slice(0, 300) + "…" : full);
     ev.target.textContent = open ? "show more" : "show less";
   };
   if (agentId) d.addEventListener("click", ev => {   // jump to that agent
-    if (ev.target.classList.contains("more") || !agents[agentId]) return;
+    if (ev.target.closest("a") || !agents[agentId]) return;
     openDrawer(agentId); scene3d?.focus(agentId);
   });
   box.appendChild(d);
@@ -1257,7 +1269,7 @@ function refreshDrawer() {
   document.getElementById("d-role").innerHTML = `${esc(info.role)} &middot; <span style="color:${T.status[info.status]}">${esc(T.statusWord(info.status))}</span>
     <span style="opacity:.75">(${esc(PLAIN[info.status] || info.status)})</span>${isStanding(a) ? " &middot; ★ always on" : ""}
     &middot; ${(a.steps || []).length || info.steps || 0} steps`;
-  document.getElementById("d-result").innerHTML = info.result ? `<div class="section">RESULT</div><pre>${esc(info.result)}</pre>` : "";
+  document.getElementById("d-result").innerHTML = info.result ? `<div class="section">RESULT</div><pre>${linkify(info.result)}</pre>` : "";
   document.getElementById("d-steps").innerHTML =
     (a.steps || []).slice(-12).reverse().map(s => `<div>${esc(s)}</div>`).join("") || "<div>No steps yet.</div>";
   document.getElementById("d-controls").style.display = ["done", "stopped", "failed"].includes(info.status) ? "none" : "";

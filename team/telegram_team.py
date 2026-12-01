@@ -524,9 +524,9 @@ class OneChat:
         if kind == "message" and e["to"] == "user":
             return f"❓ {agent.name} asks: {e['text']}{hint}", False
         if kind == "message" and e["to"] == "jarvis" and e.get("kind") == "update":
-            # a specialist's answer or scheduled report (empty checks never get here); a task agent's
-            # step-by-step updates stay on the dashboard
-            return (f"🤖 {agent.name}: {e['text']}{hint}", False) if agent.kind == "standing" else None
+            # a specialist's answer or scheduled report (empty checks never get here), or a task agent answering
+            # something you asked it; a task agent's step-by-step updates stay on the dashboard
+            return (f"🤖 {agent.name}: {e['text']}{hint}", False) if agent.kind == "standing" or e.get("asked") else None
         if kind == "message" and e["to"] == "jarvis":
             return f"🤖 {agent.name}: {e['text']}{hint}", True
         if kind == "result":
