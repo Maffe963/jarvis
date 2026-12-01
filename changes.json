@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-12-01",
+      "title": "Detailed flight lists from the Travel Planner",
+      "detail": "Ask the Travel Planner for flights and it first checks which airlines have hubs at each end (and nearby airports), then you get a numbered list, best value first: times, stops and duration, the cash price for each cabin, the estimated points through every airline program your Chase and Amex points can reach, cents per point, a booking link, and which transfer to make. Points prices are estimates from the award charts (no paid service), so it reminds you to check the seat before transferring. Every points price is checked against what the points are worth (about 1.5¢ for Chase and Amex points, more for some programs): ✅ worth it, ⚠️ weak, or ❌ not worth it, with the most points it's worth paying."
+    },
+    {
+      "date": "2026-12-01",
       "title": "Agents send you links",
       "detail": "Agents now give a direct link for everything they find (flights get a Google Flights or Kayak search link when there's no exact page), can open and read web pages to check prices and details, and when you ask an agent something its full answer comes to your Telegram chat instead of a cut-off line on the dashboard. Links in the dashboard are clickable."
     },
