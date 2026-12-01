@@ -29,6 +29,9 @@ SYSTEM = ("You are Jarvis, a voice assistant on the user's Windows PC, running i
           'line of JSON only: {"tool": NAME, "args": {...}} to do something, or {"reply": "..."} to answer in one '
           "short spoken sentence. Tools:\n" + "\n".join(TOOLS.values()))
 
+CANT = ("That needs Claude, sir, and I can't reach it right now. Offline I can only do simple things: apps, windows, "
+        "volume, music, timers and reminders.")
+
 _state: dict = {}  # model, tokenizer, and a generator that has already read SYSTEM
 _lock = threading.Lock()
 
@@ -81,7 +84,7 @@ def _parse(text: str) -> tuple[str | None, dict | str]:
     try:
         data = json.loads(text[text.index("{"):text.rindex("}") + 1])
     except ValueError:
-        return None, text.strip()
+        return None, "" if "{" in text else text.strip()  # half-written JSON is never something to say
     if isinstance(data, dict):
         if data.get("tool") in TOOLS:
             return data["tool"], data.get("args") or {}
@@ -91,7 +94,7 @@ def _parse(text: str) -> tuple[str | None, dict | str]:
             name, args = next(iter(data.items()))
             if name in TOOLS and isinstance(args, dict):
                 return name, args
-    return None, text.strip()
+    return None, ""  # a tool it doesn't have, or JSON of some other shape: not something to say
 
 
 def answer(text: str, confirm, acknowledge) -> str | None:
@@ -103,5 +106,5 @@ def answer(text: str, confirm, acknowledge) -> str | None:
     with _lock:  # the time goes in the request, so the instructions stay the same and can be reused
         tool, value = _parse(_generate(f"[Current time: {datetime.now():%A %Y-%m-%d %H:%M}]\n{text}"))
     if tool is None:
-        return value or "Sorry sir, I couldn't work that out offline."
+        return value or CANT
     return str(run_tool(tool, value, confirm, acknowledge))

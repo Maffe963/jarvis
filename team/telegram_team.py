@@ -522,19 +522,35 @@ class TeamBot:
         print("[team telegram] on" + ("" if self.chat_id else " (send /setup in your team group to finish)"))
 
 
-class DirectMessages:
-    """Without a team bot: agents' questions and results go to your Jarvis bot chat (sending only, so this never
-    competes with Jarvis's own bot for your messages)."""
+# Agent messages in your Jarvis chat start like telegram_bot.AGENT_HEADS, so replying to one reaches that agent.
+REPLY_HINT = "\n\n(Reply to this message to answer {name}.)"
+
+
+class OneChat:
+    """The team in your one Jarvis chat (the default): no group, no topics. What needs you arrives in the same chat
+    you talk to Jarvis in: questions, Yes/No approvals, results, problems and the specialists' reports. Everything
+    else (agents talking to each other, step-by-step updates) stays on the dashboard.
+
+    This only sends; Jarvis's own bot (telegram_bot.py) reads your messages, so the two never compete. Swipe-reply
+    to an agent's message to answer it, and Yes/No taps are passed back to the team (team_approval)."""
 
     def __init__(self, token: str, chat_id: int) -> None:
         self.api, self.chat_id = TelegramAPI(token), chat_id
+        self._approvals: dict[str, tuple[int, str]] = {}  # approval id -> (message id, text), to mark it answered
 
-    def send(self, text: str, **extra) -> dict | None:
-        try:
-            return self.api.call("sendMessage", chat_id=self.chat_id, text=text[:MAX_MESSAGE], **extra)
-        except Exception as e:
-            print(f"[team telegram] couldn't send: {e}")
-            return None
+    def send(self, text: str, quiet: bool = False, **extra) -> dict | None:
+        sent = None
+        parts = _split(text)
+        for i, part in enumerate(parts):
+            params = {"chat_id": self.chat_id, "text": part, **(extra if i == len(parts) - 1 else {})}
+            if quiet:
+                params["disable_notification"] = True
+            try:
+                sent = self.api.call("sendMessage", **params)
+            except Exception as e:
+                print(f"[team telegram] couldn't send: {e}")
+                return None
+        return sent
 
     def send_file(self, path: str, caption: str = "") -> None:
         self.api.send_document(self.chat_id, path, caption)
@@ -542,40 +558,87 @@ class DirectMessages:
     def notify(self, text: str) -> None:
         self.send(f"🔔 {text}")
 
+    def message_for(self, e: dict) -> tuple[str, bool] | None:
+        """(text, quiet) to post for a team event, or None when it isn't for your chat."""
+        kind = e["type"]
+        if kind == "approval":
+            return f"🔐 {e.get('who') or 'An agent'} wants your OK: {e['question']}", False
+        agent = agents.find(e.get("agent") or e.get("sender") or "")
+        if agent is None or agent.parent:  # a helper reports to its specialist, not to you
+            return None
+        hint = REPLY_HINT.format(name=agent.name)
+        if kind == "message" and e["to"] == "user":
+            return f"❓ {agent.name} asks: {e['text']}{hint}", False
+        if kind == "message" and e["to"] == "jarvis" and e.get("kind") == "update":
+            # a specialist's answer or scheduled report (empty checks never get here), or a task agent answering
+            # something you asked it; a task agent's step-by-step updates stay on the dashboard
+            return (f"🤖 {agent.name}: {e['text']}{hint}", False) if agent.kind == "standing" or e.get("asked") else None
+        if kind == "message" and e["to"] == "jarvis":
+            return f"🤖 {agent.name}: {e['text']}{hint}", True
+        if kind == "result":
+            return f"✅ {agent.name} finished:\n\n{e['text']}", False
+        if kind == "status" and e["status"] == "failed":
+            return f"⚠️ {agent.name} ran into a problem: {e.get('note', '')}", False
+        return None
+
+    def _on_event(self, e: dict) -> None:
+        if e["type"] == "approval_done":
+            message_id, text = self._approvals.pop(e["approval"], (None, ""))
+            if message_id:  # answered here, on the dashboard or timed out: take the buttons away
+                try:
+                    self.api.call("editMessageText", chat_id=self.chat_id, message_id=message_id,
+                                  text=f"{text}\n\n{'✅ Yes' if e['approved'] else '❌ No'}")
+                except Exception:
+                    pass
+            return
+        found = self.message_for(e)
+        if found is None:
+            return
+        text, quiet = found
+        if e["type"] == "approval":
+            sent = self.send(text, reply_markup={"inline_keyboard": [[
+                {"text": "Yes", "callback_data": f"team:{e['approval']}:yes"},
+                {"text": "No", "callback_data": f"team:{e['approval']}:no"}]]})
+            if sent:
+                self._approvals[e["approval"]] = (sent["message_id"], text)
+                while len(self._approvals) > 200:  # answered ones are removed; this only caps lost ones
+                    self._approvals.pop(next(iter(self._approvals)))
+            return
+        self.send(text, quiet)
+
     def _follow(self) -> None:
         listener = events.subscribe()
         while True:
-            e = listener.get()
-            agent = agents.find(e.get("agent") or e.get("sender") or "")
-            if agent is None or agent.parent:  # a helper reports to its specialist, not to the user
-                continue
-            if e["type"] == "message" and e["to"] == "user":
-                text = f"❓ {agent.name} asks: {e['text']}\n\n(Answer through Jarvis or the dashboard.)"
-            elif e["type"] == "message" and e["to"] == "jarvis" and e.get("kind") != "update":
-                text = f"🤖 {agent.name}: {e['text']}"
-            elif e["type"] == "result":
-                text = f"✅ {agent.name} finished:\n\n{e['text']}"
-            elif e["type"] == "status" and e["status"] == "failed":
-                text = f"⚠️ {agent.name} ran into a problem: {e.get('note', '')}"
-            else:
-                continue
-            for part in _split(text):
-                self.send(part)
+            event = listener.get()
+            try:
+                self._on_event(event)
+            except Exception:
+                traceback.print_exc()
 
     def start(self) -> None:
-        threading.Thread(target=self._follow, daemon=True, name="team-telegram-dm").start()
+        threading.Thread(target=self._follow, daemon=True, name="team-telegram-one").start()
+        print("[team telegram] one chat: the team writes to you in your Jarvis chat")
+
+
+DirectMessages = OneChat  # the old name
 
 
 def start() -> None:
-    """Start the team's Telegram side, as set up in .env (nothing if Telegram isn't set up at all)."""
+    """Start the team's Telegram side, as set up in .env (nothing if Telegram isn't set up at all). By default the
+    team writes to you in your one Jarvis chat; TEAM_TELEGRAM_LAYOUT=topics brings back the group with a topic per
+    agent (needs TEAM_TELEGRAM_BOT_TOKEN)."""
     allowed = _env("TELEGRAM_ALLOWED_USER_ID")
     allowed_id = int(allowed) if allowed.isdigit() else None
     team_token = _env("TEAM_TELEGRAM_BOT_TOKEN")
-    if team_token and allowed_id:
+    topics = _env("TEAM_TELEGRAM_LAYOUT").lower() == "topics"
+    if topics and team_token and allowed_id:
         bot = TeamBot(team_token, allowed_id)
         messenger.post = bot.post  # digests go to General
     elif _env("TELEGRAM_BOT_TOKEN") and allowed_id:
-        bot = DirectMessages(_env("TELEGRAM_BOT_TOKEN"), allowed_id)
+        bot = OneChat(_env("TELEGRAM_BOT_TOKEN"), allowed_id)
+    elif team_token and allowed_id:  # only a team bot is set up: its group is the one place to reach you
+        bot = TeamBot(team_token, allowed_id)
+        messenger.post = bot.post
     else:
         return
     bot.start()

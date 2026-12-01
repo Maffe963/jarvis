@@ -28,3 +28,38 @@ def web_search(query: str, max_results: int = 5) -> str:
         lines.append("")
 
     return "\n".join(lines).strip()
+
+
+def read_web_page(url: str) -> str:
+    """The readable text of a public web page (a real browser for pages that need JavaScript)."""
+    import ipaddress
+    import socket
+    import urllib.parse
+
+    from team import standing
+
+    url = (url or "").strip()
+    host = urllib.parse.urlparse(url).hostname or ""
+    if not url.startswith(("http://", "https://")) or not host:
+        return "Give the page's full link (starting with https://)."
+    try:  # public pages only: never this PC or the home network (the dashboard, the router)
+        addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
+    except OSError:
+        return f"Couldn't find {host}."
+    if host == "localhost" or any(not ipaddress.ip_address(a.split("%")[0]).is_global for a in addresses):
+        return "That address is on this PC or the home network, which I don't read."
+    try:
+        return standing._page_text(url)
+    except Exception as e:
+        return f"Couldn't read that page ({e})."
+
+
+TOOLS = [{
+    "name": "read_web_page",
+    "description": "Read a public web page (an airline or hotel page, a listing, an article, a search result) and "
+                   "get its text, to check prices, details and links. Pages that need JavaScript are opened in a "
+                   "real browser. Read only: it never signs in, fills in forms or books anything.",
+    "input_schema": {"type": "object", "properties": {"url": {"type": "string", "description": "The full https:// link"}},
+                     "required": ["url"]},
+}]
+TOOL_MAP = {"read_web_page": read_web_page}

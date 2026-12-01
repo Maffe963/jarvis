@@ -282,7 +282,7 @@ def send_dashboard_link() -> str:
     link = server.public_url()
     if not link:
         return ("The dashboard can only be opened on the PC right now. To open it from the phone, set up Tailscale "
-                "and JARVIS_DASHBOARD_URL (see the README).")
+                "and JARVIS_DASHBOARD_URL=auto (see the README); check_health says what's missing.")
     bot = phone._bot()
     if bot is None or bot.chat_id is None:
         return "Phone control isn't on, so I can't send the link to the phone."
@@ -371,13 +371,6 @@ TOOLS = [
         "input_schema": {"type": "object", "properties": {}, "required": []}
     },
     {
-        "name": "health_check",
-        "description": "Check that everything still works (\"run a health check\", \"is anything broken?\"): the "
-                       "Google, Spotify, Gmail and ElevenLabs sign-ins, disk space, and the agents' jobs over the last "
-                       "day (failed, never ran, stuck, restarts). Runs by itself every morning too. Takes ~10 s.",
-        "input_schema": {"type": "object", "properties": {}, "required": []}
-    },
-    {
         "name": "team_status",
         "description": "What each agent is doing, and anything waiting for the user's approval.",
         "input_schema": {"type": "object", "properties": {}, "required": []}
@@ -423,4 +416,4 @@ TOOL_MAP = {"create_agent": create_agent, "message_agent": message_agent, "stop_
             "team_status": team_status, "agent_result": agent_result, "team_messages": team_messages,
             "open_dashboard": open_dashboard, "set_dashboard_theme": set_dashboard_theme,
             "send_dashboard_link": send_dashboard_link, "restart_team": restart_team,
-            "start_specialists": start_specialists, "clear_finished": clear_finished, "rename_agent": rename_agent, "health_check": health_check}
+            "start_specialists": start_specialists, "clear_finished": clear_finished, "rename_agent": rename_agent}

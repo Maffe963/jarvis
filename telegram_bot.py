@@ -5,7 +5,8 @@ is listened to; everyone else is ignored. Risky actions ask you with Yes/No butt
 bot sends what each action actually reported, plus a screenshot when something on screen changed, so you
 can check it was done right.
 
-Commands: /stop (stop the current task), /screenshot [left|right|main|all], /status, /dashboard,
+Commands: /stop (stop the current task), /screenshot [left|right|main|all], /voice [on|off], /status, /health,
+/dashboard,
 /restart [team|all], /off, /help
 """
 import io
@@ -40,8 +41,12 @@ PHONE_NOTE = ("[Sent from the user's phone via Telegram, so your reply is read, 
 HELP = ("Message me like you'd talk to Jarvis (text or a voice note), e.g. \"open Spotify on my left screen\" "
         "or \"what are my top jobs?\".\n\n"
         "After each task I send what actually happened and, if the screen changed, a screenshot.\n\n"
+        "Your agents write to you here too. Swipe-reply to an agent's message to answer it, tap Yes/No on its "
+        "approvals, or just ask me (\"tell the Trade Analyst I'm off Friday\").\n\n"
         "/stop - stop what I'm doing\n/screenshot - see your screen (add left, right, main or all)\n"
-        "/status - CPU, memory and open apps\n/dashboard - a link to the agent dashboard\n"
+        "/voice off - stop listening for 'hey Jarvis' (/voice on to turn it back on)\n"
+        "/status - CPU, memory and open apps\n/health - check that everything I need works\n"
+        "/dashboard - a link to the agent dashboard\n"
         "/restart - restart Jarvis (/restart team: the agent team, /restart all: both)\n"
         "/off - turn Jarvis off on the PC\n/help - this message")
 
@@ -53,7 +58,9 @@ COMMANDS = [
     ("restart", "Restart Jarvis (add team or all)"),
     ("stop", "Stop what Jarvis is doing"),
     ("screenshot", "See your screen (add left, right, main or all)"),
+    ("voice", "Voice activation: /voice on or /voice off"),
     ("status", "CPU, memory and open apps"),
+    ("health", "Check that everything Jarvis needs works"),
     ("dashboard", "Link to the agent dashboard"),
     ("help", "What Jarvis can do"),
 ]
@@ -111,6 +118,25 @@ class TelegramAPI:
 
 
 UNEXPLAINED_S = 30 * 60  # a file sent without a caption counts as what the next message is about for this long
+
+
+# How the agent team's messages in this chat start (team/telegram_team.py OneChat), so a reply to one can be
+# passed to that agent. The agent's name sits between the mark and the rest.
+AGENT_HEADS = (("❓ ", " asks: "), ("🤖 ", ": "), ("✅ ", " finished:"), ("⚠️ ", " ran into a problem: "))
+
+
+def agent_replied_to(message: dict) -> str:
+    """The agent whose message (sent by this bot) `message` replies to, or "" if it isn't a reply to one."""
+    replied = message.get("reply_to_message") or {}
+    if not (replied.get("from") or {}).get("is_bot"):
+        return ""
+    first_line = (replied.get("text") or "").split("\n", 1)[0]
+    for mark, after in AGENT_HEADS:
+        if first_line.startswith(mark) and after in first_line[len(mark):]:
+            name = first_line[len(mark):].split(after, 1)[0].strip()
+            if name and len(name) <= 60:
+                return name
+    return ""
 
 
 def incoming_file(message: dict) -> tuple[str, str, str] | None:
@@ -337,6 +363,10 @@ class PhoneJarvis:
                 return
             key, _, choice = query.get("data", "").rpartition(":")
             self.api.call("answerCallbackQuery", callback_query_id=query["id"])
+            if key.startswith("team:"):  # an agent's Yes/No, posted here by the team (team/telegram_team.py)
+                threading.Thread(target=self._team_approval, args=(key[5:], choice == "yes", query["message"]),
+                                 daemon=True).start()
+                return
             if key in self._answers:
                 event, answer = self._answers[key]
                 answer.append(choice == "yes")
@@ -362,6 +392,10 @@ class PhoneJarvis:
             return
         self.chat_id = message["chat"]["id"]
         text = (message.get("text") or "").strip()
+        agent = agent_replied_to(message)
+        if agent and text and not text.startswith("/"):  # a reply to an agent's message goes to that agent
+            threading.Thread(target=self._to_agent, args=(agent, text), daemon=True).start()
+            return
         if text.startswith("/"):
             self._command(text)
         elif "voice" in message or "audio" in message:
@@ -373,6 +407,34 @@ class PhoneJarvis:
             if self.working.is_set() or not self.jobs.empty():
                 self.send("⏳ Got it, I'll do that once the current task is finished. (/stop to cancel it)")
             self.jobs.put(("text", text))
+
+    # ---------- the agent team in this chat ----------
+
+    def _to_agent(self, agent: str, text: str) -> None:
+        from team import client
+
+        try:
+            result = client.message_agent(agent, text, via="telegram")
+        except Exception as e:
+            result = f"Couldn't reach the agent team ({e}), so {agent} didn't get that."
+        self.send(f"➡️ {result}" if str(result).startswith("Sent") else str(result))
+
+    def _team_approval(self, approval: str, yes: bool, message: dict) -> None:
+        """Pass an agent's Yes/No tap to the team. The team marks the message answered; if the question had
+        already been answered or timed out, say so here."""
+        from team import client
+
+        try:
+            taken = client.answer_approval(approval, yes)
+        except Exception:
+            taken = False
+        if not taken:
+            try:
+                self.api.call("editMessageText", chat_id=message["chat"]["id"], message_id=message["message_id"],
+                              text=f"{message.get('text', '')}\n\n(Already answered or timed out, so that tap "
+                                   "didn't change anything.)")
+            except Exception:
+                pass
 
     def _command(self, text: str) -> None:
         command, _, arg = text.partition(" ")
@@ -392,14 +454,28 @@ class PhoneJarvis:
 
             apps = sorted({system._app_label(w) for w in system._app_windows()})
             self.send(f"{system.system_info()}\nOpen apps: {', '.join(apps) or 'none'}")
+        elif command == "/voice":
+            from tools import voice_settings
+            from voice import mic
+
+            wanted = arg.strip().lower()
+            if wanted in ("on", "off"):
+                self.send(("🎙 " if wanted == "on" else "🔇 ") + voice_settings.set_listening(wanted == "on"))
+            else:
+                self.send(f"Voice activation is {'on' if mic.listening() else 'off'}. Send /voice on or /voice off.")
+        elif command == "/health":
+            from tools import health
+
+            self.send("🩺 Checking...")
+            threading.Thread(target=lambda: self.send(health.check_health()), daemon=True).start()
         elif command == "/dashboard":
             from dashboard import server
 
             link = server.public_url()
             self.send(f"🖥 Your agent dashboard: {link}\n\nKeep this link private: it controls Jarvis." if link else
                       "The dashboard only opens on the PC right now. To open it from your phone, install Tailscale on "
-                      "the PC and your phone, run `tailscale serve --bg 8765` on the PC, and put the https address it "
-                      "shows in .env as JARVIS_DASHBOARD_URL. Then restart Jarvis and send /dashboard again.")
+                      "the PC and your phone (same account), set JARVIS_DASHBOARD_URL=auto in .env, then send "
+                      "/restart and /dashboard again. /health says if anything's missing.")
         elif command == "/on":
             self.send("Jarvis is already on. 👍")
         elif command == "/restart":

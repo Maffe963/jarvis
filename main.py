@@ -13,7 +13,7 @@ import anthropic
 from brain import NEW_MESSAGE, BackendError, TaskInterrupted, cancel_task, standby_backend, think, warm_up
 from memory import archive
 from memory.conversation import HISTORY_FILE, add_turn, load_history, save_history
-from tools import attention, caveman, reminders, upkeep
+from tools import attention, caveman, health, reminders, upkeep
 from tools import offline, quick
 from tools.registry import activity, run_tool, task_cancelled, wait_for_running_tool
 from tools.system import quit_requested, set_announcer, standby_requested
@@ -261,11 +261,21 @@ def start_phone():
     return telegram_bot.start(respond, load_history, cancel_task, tray.turn_off)
 
 
+# Started by you (not by a restart, an update or Telegram's /on): the dashboard opens in your browser.
+OPENED_BY_USER = not (os.environ.get("JARVIS_RESTART_NOTE") or os.environ.get("JARVIS_STARTED_FROM_PHONE"))
+
+
 def start_dashboard() -> None:
-    """The live agent dashboard (http://127.0.0.1:8765, opened with a secret link: say 'open the dashboard')."""
+    """The live agent dashboard (http://127.0.0.1:8765, opened with a secret link: say 'open the dashboard').
+    It opens in the browser when you start Jarvis yourself, unless JARVIS_OPEN_DASHBOARD=off."""
     from dashboard import server
 
-    server.start(respond)
+    link = server.start(respond)
+    wanted = os.environ.get("JARVIS_OPEN_DASHBOARD", "on").strip().lower() not in ("off", "no", "0", "false")
+    if link and wanted and OPENED_BY_USER:
+        import webbrowser
+
+        threading.Thread(target=webbrowser.open, args=(link,), daemon=True).start()
 
 
 def start_team(say) -> None:
@@ -290,6 +300,7 @@ def run_remote() -> None:
     reminders.start()
     caveman.start()  # sends the Caveman test's results when it ends
     upkeep.start(busy)  # the 9am morning report and scheduled setup jobs (changes.json)
+    health.start()  # checks himself now and hourly; tells the phone when something breaks
     exit_when_asked()
     print("Jarvis online (phone only). Message your bot on Telegram. Ctrl+C to quit.")
     try:
@@ -453,11 +464,14 @@ def run_voice() -> None:
     elif speaker.available():
         print("Tip: run enroll_voice.py once so Jarvis only answers your voice.")
     print(f"Jarvis online (voice mode), listening on: {microphone}")
-    print("Say 'hey Jarvis'. Ctrl+C to quit.\n")
+    from voice import mic
+    print("Say 'hey Jarvis'. Ctrl+C to quit.\n" if mic.listening() else
+          "Voice activation is off (tray icon, /voice on in Telegram, or the dashboard turns it on). Ctrl+C to quit.\n")
     speak("Jarvis online.")
     reminders.start()
     caveman.start()  # sends the Caveman test's results when it ends
     upkeep.start(busy)  # the 9am morning report and scheduled setup jobs (changes.json)
+    health.start()  # checks himself now and hourly; tells the phone when something breaks
     start_team(lambda msg: attention.deliver(msg, phone=False))  # the team service messages the phone itself
     exit_when_asked()
 
@@ -573,6 +587,8 @@ def run_voice() -> None:
 
 
 if __name__ == "__main__":
+    if os.environ.get("JARVIS_VOICE", "on").strip().lower() in ("off", "no", "0", "false") and "--remote" not in sys.argv:
+        sys.argv.append("--remote")  # never use the microphone: phone, dashboard and text only
     if "--text" in sys.argv:
         run_text()
     elif "--tray" in sys.argv:

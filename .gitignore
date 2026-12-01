@@ -36,3 +36,5 @@ memory/archive/
 memory/vault/
 memory/search.db*
 memory/attention.json*
+memory/health.json*
+memory/mic.json

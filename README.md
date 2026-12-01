@@ -44,6 +44,12 @@ for your next request without the wake word. It goes back to waiting for "hey Ja
 seconds of quiet, or when you say "that's all" or "go to sleep" (you'll hear a low beep). Say
 "hey Jarvis" while it's talking to cut it off. Say "goodbye" or press Ctrl+C to quit.
 
+**Turning voice activation off:** say "stop listening", untick "Voice activation" on the tray icon, send `/voice off`
+on Telegram, or type "stop listening" in the dashboard. Jarvis then ignores the microphone (the tray icon turns grey)
+until you turn it back on the same ways (`/voice on`, the tray, or "start listening" in the dashboard), even after a
+restart; Telegram and the dashboard keep working. To never use the microphone at all, set `JARVIS_VOICE=off` in
+`.env` (phone and dashboard only; needs Telegram set up).
+
 Jarvis can also set reminders ("remind me tomorrow at 9 to email Professor Lee"). They're kept in
 `memory/reminders.json`, and any that came due while Jarvis was off are announced when it starts.
 
@@ -71,7 +77,9 @@ Settings > Advanced).
 
 Ask Jarvis to put agents on a bigger job ("get a researcher and a writer on a report about home batteries").
 Each agent is its own Claude conversation with a role; they message each other, ask you when they need a
-decision, and finish with a report. Say "open the dashboard" to watch them live.
+decision, and finish with a report. Say "open the dashboard" to watch them live. It also opens on its own when
+you start Jarvis, but not after restarts or updates (`JARVIS_OPEN_DASHBOARD=off` stops that). Agents give a direct
+link for everything they find online and can read web pages (read only: they never sign in, fill in forms or book).
 
 The team runs in its own process (`team_service.py`), which Jarvis starts when it isn't running and which
 keeps going after Jarvis turns off, so agents carry on working and talking to each other. Agents, their
@@ -80,13 +88,20 @@ Jarvis can read every message the agents sent or received ("what has the team be
 comes back on it tells you what the team sent while it was away. To have the team start at sign-in even
 when Jarvis doesn't: `.venv/Scripts/python.exe startup.py install-team`.
 
-**Each agent's own Telegram chat:** create a second bot with @BotFather and put its token in
+**One chat on your phone (the default):** your agents write to you in the same Telegram chat you use for Jarvis:
+their questions, Yes/No approvals (with buttons), finished results, problems, and the specialists' reports.
+Swipe-reply to an agent's message to answer that agent, or just ask Jarvis ("tell the Trade Analyst I'm off
+Friday") and he passes it on. Agents talking to each other and their step-by-step updates stay on the dashboard,
+so the chat only has what's for you. Replies and taps are read by Jarvis's bot, so they reach the team while Jarvis
+is on (Telegram keeps them until he's back; an approval still left unanswered after 10 minutes counts as No).
+
+**Each agent's own Telegram chat (optional):** set `TEAM_TELEGRAM_LAYOUT=topics`, create a second bot with @BotFather and put its token in
 `TEAM_TELEGRAM_BOT_TOKEN` (it also needs `TELEGRAM_ALLOWED_USER_ID`). Make a Telegram group, turn on Topics in
 its settings, add the bot as an admin that can manage topics, and send `/setup` in the group. Every new agent
 then gets its own topic with its task, messages, updates and result; whatever you write there goes to that
 agent, and approvals have Yes/No buttons. The "All messages" topic shows everything agents say to each other.
 `/new Name | role | task` starts an agent from Telegram, even while Jarvis is off; `/team`, `/stop` and
-`/result` do what they say. Without a team bot, agents' questions and results go to your Jarvis bot chat.
+`/result` do what they say. The topics group also works while Jarvis is off.
 
 **Coders:** for programming, Jarvis starts coder agents ("get two coders on adding dark mode to my site").
 List the repositories they may work on, and the checks they may run (tests, lint), in `code_repos.json` (copy
@@ -100,9 +115,9 @@ approve each merge from your phone first. From Telegram: `/code repo | task`.
 
 **Standing agents:** specialists that stay on the team for good, defined in `agents/` (one file per agent, e.g. `agents/rusty.json`). They never
 finish: each message or scheduled job is a new piece of work, and between jobs nothing runs, so they cost nothing
-while idle. Each keeps a notebook (`memory/team/notebooks/`) as its long-term memory, has its own Telegram topic to
-chat in, and doesn't count towards the 5-agent limit. Talk to one in its topic, or through Jarvis ("tell my Trade
-Analyst I'm taking Friday off").
+while idle. Each keeps a notebook (`memory/team/notebooks/`) as its long-term memory, writes to you in your Jarvis
+chat (or its own topic with the topics layout), and doesn't count towards the 5-agent limit. Reply to one of its
+messages, or talk to it through Jarvis ("tell my Trade Analyst I'm taking Friday off").
 A scheduled job can have a free check first (`"only_if"`: `new_emails`, `trades_today`). When it finds nothing to do,
 the job is skipped without waking Claude. An agent can also run on a cheaper model (`"model": "haiku"`).
 
@@ -145,16 +160,27 @@ financial, legal or tax advice.
 checks that work for safety, correctness and efficiency before the agent can hand it in, and sends back
 anything to fix; after 3 rounds the open concerns go in the agent's report.
 
+## Jarvis checks himself
+
+When something Jarvis needs stops working, he tells you once on Telegram (and in the dashboard's feed) with the
+exact fix, and again when it works. Claude being signed out or at its usage limit is noticed the first time it
+happens, by Jarvis or an agent; Telegram, the agent team, Tailscale and the dashboard's phone link, Google Calendar
+and Spotify are checked when Jarvis starts and every hour. Send `/health`, or ask him to "check yourself", for the
+full list any time. Without Claude, the offline brain only does simple things (apps, volume, music, timers) and
+says so instead of guessing.
+
 ## The dashboard from your phone
 
 The dashboard only listens on the PC itself. To open it from your phone anywhere, put it on your own private
 network with [Tailscale](https://tailscale.com) (free): install it on the PC and your phone and sign in to both
-with the same account, then on the PC run `tailscale serve --bg 8765`. It shows an address like
-`https://my-pc.tail1234.ts.net`; put that in `.env` as `JARVIS_DASHBOARD_URL` and restart Jarvis. Send `/dashboard`
-to your Jarvis bot (or ask Jarvis to "send me the dashboard link") to get the link. Only your own devices on
+with the same account, then set `JARVIS_DASHBOARD_URL=auto` in `.env` and restart Jarvis. He finds this PC's
+Tailscale address himself (like `https://my-pc.tail1234.ts.net`) and serves the dashboard there
+(`tailscale serve --bg 8765`), and checks it every hour: if the PC's Tailscale name changes, he serves it under the
+new one and sends you the new link. (An address like `https://my-pc.tail1234.ts.net` in `JARVIS_DASHBOARD_URL` works
+the same way.) Send `/dashboard` to your Jarvis bot (or ask Jarvis to "send me the dashboard link") to get the link. Only your own devices on
 Tailscale can reach it, and the link carries a secret key that stays the same across restarts; keep it private,
 since the dashboard can give Jarvis commands. To change the key, delete `memory/dashboard_token` and restart. The
-dashboard runs while Jarvis is on; when Jarvis is off, use the team's Telegram topics.
+dashboard runs while Jarvis is on; when Jarvis is off, agents' messages still reach your Telegram chat (or topics).
 
 **From any browser (a live website):** to open it on a computer that isn't yours, or share nothing but a
 password, set `JARVIS_DASHBOARD_PASSWORD` in `.env` to a long password and run `tailscale funnel --bg 8765` instead
