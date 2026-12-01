@@ -551,6 +551,50 @@ def travel_and_safety() -> None:
           "<blockquote>1️⃣ Delta · 7:05a\n💵 $289 &amp; up</blockquote>" in shaped)
     check("a message without numbered items stays plain text", telegram_team._as_html("just text") is None)
 
+def flight_scan() -> None:
+    from datetime import date
+
+    from team import flights
+
+    def seg(o, d, dep, arr, oc="US", dc="US", ot=None, dt=None, airline="Delta"):
+        return {"origin": {"iata_code": o, "iata_country_code": oc}, "destination": {"iata_code": d, "iata_country_code": dc},
+                "departing_at": dep, "arriving_at": arr, "origin_terminal": ot, "destination_terminal": dt,
+                "operating_carrier": {"name": airline}}
+
+    ok, _ = flights.check_connections([seg("JFK", "ATL", "2027-08-01T08:00:00", "2027-08-01T10:00:00"),
+                                       seg("ATL", "LAX", "2027-08-01T10:40:00", "2027-08-01T12:30:00")])
+    check("a 40-minute connection is too tight", not ok)
+    ok, _ = flights.check_connections([seg("LHR", "JFK", "2027-08-01T08:00:00", "2027-08-01T11:00:00", oc="GB"),
+                                       seg("JFK", "LAX", "2027-08-01T12:30:00", "2027-08-01T15:30:00")])
+    check("landing in the US from abroad needs 2 hours", not ok)
+    ok, notes = flights.check_connections([seg("JFK", "ATL", "2027-08-01T08:00:00", "2027-08-01T10:00:00"),
+                                           seg("ATL", "LAX", "2027-08-01T17:30:00", "2027-08-01T19:30:00")])
+    check("a 7.5-hour wait is allowed but flagged long", ok and any("long" in n for n in notes))
+
+    def offer(price, segs, owner="Delta"):
+        return {"total_amount": str(price), "total_currency": "USD", "owner": {"name": owner},
+                "slices": [{"duration": "PT7H", "segments": segs}]}
+    nonstop = offer(700, [seg("JFK", "LHR", "2027-08-02T18:00:00", "2027-08-03T06:00:00", dc="GB")])
+    cheap_stop = offer(500, [seg("JFK", "DUB", "2027-08-02T18:00:00", "2027-08-03T05:00:00", dc="IE"),
+                             seg("DUB", "LHR", "2027-08-03T07:30:00", "2027-08-03T08:45:00", oc="IE", dc="GB")])
+    check("nonstop beats a cheaper connection", flights.best_offer([cheap_stop, nonstop])["price"] == 700)
+
+    sent = []
+    real_search, real_calendar, real_token = flights._duffel_search, flights.calendar_prices, flights.duffel_token
+    flights._duffel_search = lambda body: sent.append(body) or {"offers": [nonstop, cheap_stop]}
+    flights.calendar_prices = lambda *a: {"2027-08-02": 610, "2027-08-03": 640}
+    flights.duffel_token = lambda: "test"
+    try:
+        out = flights.scan("NYC", "LON", date(2027, 8, 2), date(2027, 8, 4), 7)
+        check("a scan fills the days the calendar missed and checks them live",
+              "nonstop" in out and len(sent) == 3 and all(len(b["slices"]) == 2 for b in sent))
+        check("the live search asks for nonstops first", sent[0]["max_connections"] == 0)
+    finally:
+        flights._duffel_search, flights.calendar_prices, flights.duffel_token = real_search, real_calendar, real_token
+    check("flights can only search on Duffel, never book", "offer_requests" in flights.DUFFEL_URL
+          and "/air/orders" not in open(flights.__file__, encoding="utf-8").read()
+          and "/payments" not in open(flights.__file__, encoding="utf-8").read())
+
 if __name__ == "__main__":
     os.environ.pop("JARVIS_QUIET_HOURS", None)
     for name, run in [("Imports", imports), ("Speaker", speaker), ("Keepalive", keepalive),
@@ -558,7 +602,7 @@ if __name__ == "__main__":
                       ("Health check", health), ("Memory", memory), ("Renaming", renaming),
                       ("Spending ledger", spending_ledger), ("Claude Code crash", claude_code_crash),
                       ("Documents, prices, downloads", documents_prices_downloads),
-                      ("Travel and safety", travel_and_safety)]:
+                      ("Travel and safety", travel_and_safety), ("Flight scan", flight_scan)]:
         section(name, run)
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n{'All checks passed.' if not failures else f'{len(failures)} failed: ' + '; '.join(failures)}", flush=True)

@@ -33,7 +33,7 @@ import urllib.request
 from datetime import date, datetime, timedelta
 from email.header import decode_header, make_header
 
-from team import agentfiles, approvals, messages, spending, video
+from team import agentfiles, approvals, flights, messages, spending, video
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AGENTS_DIR = agentfiles.FOLDER  # agents/<name>.json, one per agent
@@ -1415,6 +1415,7 @@ def _travel_tools(agent) -> dict:
                                {"kind": {"type": "string", "description": "flights or points"},
                                 "match": {"type": "string", "description": "Comma-separated, e.g. 'Boston, BOS, Tokyo'"},
                                 "new_only": {"type": "boolean"}, "days": {"type": "integer"}}), travel_deals),
+        "scan_flights": (_tool(*flights.TOOL), flights.scan_tool),
         "airline_hubs": (_tool("airline_hubs", "Which airlines have a hub or big base at airports (they have the "
                                "most nonstops, times and fares there), the other airports serving the same area, and "
                                "an airline's hubs (good connecting points).",
