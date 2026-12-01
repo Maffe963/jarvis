@@ -516,13 +516,38 @@ def documents_prices_downloads() -> None:
         yt_dlp.YoutubeDL, watch.DOWNLOADS = real_ydl, real_downloads
 
 
+def travel_and_safety() -> None:
+    import types
+
+    from team import standing
+    from tools import offline, search
+
+    check("offline brain never shows a made-up tool's JSON",
+          offline._parse('{"tool": "cleanup_processes", "args": {}}') == (None, ""))
+    check("read_web_page won't read this PC or the home network",
+          all("home network" in search.read_web_page(u) for u in ("http://localhost:8765/", "http://127.0.0.1/",
+                                                                  "http://192.168.1.1/")))
+    real_state = standing._travel_state
+    standing._travel_state = lambda: {"wallet": {"Chase Ultimate Rewards": {"balance": 50000}}}
+    try:
+        tools = {n: h for n, (schema, h) in standing._travel_tools(types.SimpleNamespace(name="Turk")).items()}
+        check("award_options finds Virgin Atlantic for a Delta flight", "Virgin Atlantic" in tools["award_options"]({"airline": "DL"}))
+        check("a poor points price is called not worth it", "not worth it" in tools["award_value"](
+            {"cash_price": 500, "points": 80000, "taxes_fees": 6, "program": "Virgin Atlantic", "transferred": True}))
+        check("a good points price is called worth it", "✅" in tools["award_value"](
+            {"cash_price": 500, "points": 25000, "taxes_fees": 6, "program": "Virgin Atlantic", "transferred": True}))
+        check("airline_hubs knows Boston's airlines", "Delta" in tools["airline_hubs"]({"airports": "BOS"}))
+    finally:
+        standing._travel_state = real_state
+
 if __name__ == "__main__":
     os.environ.pop("JARVIS_QUIET_HOURS", None)
     for name, run in [("Imports", imports), ("Speaker", speaker), ("Keepalive", keepalive),
                       ("Listening", listening), ("Messenger, approvals, quiet hours", messenger_and_approvals),
                       ("Health check", health), ("Memory", memory), ("Renaming", renaming),
                       ("Spending ledger", spending_ledger), ("Claude Code crash", claude_code_crash),
-                      ("Documents, prices, downloads", documents_prices_downloads)]:
+                      ("Documents, prices, downloads", documents_prices_downloads),
+                      ("Travel and safety", travel_and_safety)]:
         section(name, run)
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n{'All checks passed.' if not failures else f'{len(failures)} failed: ' + '; '.join(failures)}", flush=True)
