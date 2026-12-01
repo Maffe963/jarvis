@@ -11,8 +11,9 @@ load_dotenv()
 import anthropic
 
 from brain import NEW_MESSAGE, BackendError, TaskInterrupted, cancel_task, standby_backend, think, warm_up
+from memory import archive
 from memory.conversation import HISTORY_FILE, add_turn, load_history, save_history
-from tools import caveman, health, reminders, upkeep
+from tools import attention, caveman, health, reminders, upkeep
 from tools import offline, quick
 from tools.registry import activity, run_tool, task_cancelled, wait_for_running_tool
 from tools.system import quit_requested, set_announcer, standby_requested
@@ -122,6 +123,9 @@ def respond(history: list[dict], user_text: str, confirm, say, history_file: str
         finally:
             if result is not None:
                 show("out", "Stopped." if result[1] is None else result[1])
+                last = result[0][-1] if result[0] else {}
+                if last.get("role") == "assistant":  # kept for good (the history itself is trimmed)
+                    archive.turn(history_file, user_text, str(last.get("content", "")))
             if actions_out is not None:
                 actions_out[:] = list(activity)
 
@@ -348,7 +352,7 @@ def run_text() -> None:
 def run_voice() -> None:
     import winsound
 
-    from voice import barge_in, mic, select_microphone, speaker, stt, wake_word
+    from voice import barge_in, mic, select_microphone, speaker, stt, turn, wake_word
     from voice.stt import record_until_silence, transcribe
     from voice import tts
     from voice.tts import speak
@@ -439,7 +443,9 @@ def run_voice() -> None:
 
     phone = start_phone()
     start_dashboard()
-    set_announcer(lambda msg: (print(f"\nJarvis: {msg}"), speak(msg), phone and phone.notify(msg)))
+    # Everything said unasked goes through attention: repeats dropped, held in do-not-disturb and quiet hours.
+    attention.setup(lambda msg: (print(f"\nJarvis: {msg}"), speak(msg)), phone.notify if phone else None)
+    set_announcer(attention.deliver)
     from dashboard import server as dashboard_server
     dashboard_server.speaker = speak
     history = load_history()
@@ -450,6 +456,7 @@ def run_voice() -> None:
     wake_word._get_model()
     stt._get_model()
     stt.warm_up()
+    turn.warm_up()  # Smart Turn, the "have they finished talking?" model (voice/turn.py)
     tts.warm_up()
     if speaker.enrolled() and speaker.available():
         speaker.embed(stt.np.zeros(32000, dtype=stt.np.float32))  # load the voice model now, not on first use
@@ -465,7 +472,7 @@ def run_voice() -> None:
     caveman.start()  # sends the Caveman test's results when it ends
     upkeep.start(busy)  # the 9am morning report and scheduled setup jobs (changes.json)
     health.start()  # checks himself now and hourly; tells the phone when something breaks
-    start_team(lambda msg: (print(f"\nJarvis: {msg}"), speak(msg)))
+    start_team(lambda msg: attention.deliver(msg, phone=False))  # the team service messages the phone itself
     exit_when_asked()
 
     def beep(freq: int) -> None:

@@ -3,8 +3,8 @@
   "done": [
     {
       "date": "2026-12-01",
-      "title": "Detailed flight lists from the Travel Planner",
-      "detail": "Ask the Travel Planner for flights and it first checks which airlines have hubs at each end (and nearby airports), then you get a numbered list, best value first: times, stops and duration, the cash price for each cabin, the estimated points through every airline program your Chase and Amex points can reach, cents per point, a booking link, and which transfer to make. Points prices are estimates from the award charts (no paid service), so it reminds you to check the seat before transferring. Every points price is checked against what the points are worth (about 1.5¢ for Chase and Amex points, more for some programs): ✅ worth it, ⚠️ weak, or ❌ not worth it, with the most points it's worth paying."
+      "title": "Detailed flight lists from Turk (travel)",
+      "detail": "Ask Turk for flights and it first checks which airlines have hubs at each end (and nearby airports), then you get a numbered list, best value first: times, stops and duration, the cash price for each cabin, the estimated points through every airline program your Chase and Amex points can reach, cents per point, a booking link, and which transfer to make. Points prices are estimates from the award charts (no paid service), so it reminds you to check the seat before transferring. Every points price is checked against what the points are worth (about 1.5¢ for Chase and Amex points, more for some programs): ✅ worth it, ⚠️ weak, or ❌ not worth it, with the most points it's worth paying."
     },
     {
       "date": "2026-12-01",
@@ -30,6 +30,131 @@
       "date": "2026-11-29",
       "title": "Your agents in one Telegram chat",
       "detail": "Agents now write to you in your Jarvis chat instead of a group with a topic each: questions, Yes/No approvals with buttons, results, problems and the specialists' reports. Swipe-reply to an agent's message to answer it, or ask Jarvis to pass something on. Agent-to-agent chatter stays on the dashboard. The old topics group is still there with TEAM_TELEGRAM_LAYOUT=topics."
+    },
+    {
+      "date": "2026-10-28",
+      "title": "Approvals no longer get lost",
+      "detail": "A one-off agent (like a UI Rebuilder Jarvis starts for one job) used to get a card, finish its job without doing the thing, and then your Approve reached nobody, so the work was lost. Now one-off agents wait up to 90 minutes for your answer (JARVIS_APPROVAL_WAIT_S), and when you approve, it happens in the same run. Your always-on specialists still get cards they come back to. If you ever approve something whose agent has already stopped, the card and a message say so, so you know to ask again."
+    },
+    {
+      "date": "2026-10-28",
+      "title": "PDFs, Word documents and pictures for Jarvis and the agents; stock prices work again",
+      "detail": "Jarvis and every agent can now read PDFs (bank statements, pay stubs, leases) and Word documents, including their tables; a scanned PDF is shown to them as pictures of its pages so they can still read it, and they can ask for just some pages. Jarvis itself can now look at a screenshot or photo you send it (\"what's in this?\"), not just pass it to an agent. Stock prices had stopped working for every ticker (the free price site started answering with a bot check), so Reuben's reviews were missing prices; they now come from Yahoo Finance, with the old site as a backup. And when YouTube refuses a video's captions (\"too many requests\"), the video is now downloaded without them instead of failing."
+    },
+    {
+      "date": "2026-10-28",
+      "title": "Clearer messages when Claude fails, and agents talk to you directly",
+      "detail": "When Claude Code failed, the reason was usually lost and you'd hear \"the details are on screen\" (even for agents, which have no screen). Now the actual reason and exit code are written to the log, and you hear what happened in plain words when it's something known (Claude overloaded, a usage limit, a conversation that got too long). Agents also no longer end their messages with \"please send the user this\": they know you read their messages and results yourself. And the agent team's log no longer fills with harmless errors when Jarvis restarts mid-request."
+    },
+    {
+      "date": "2026-10-28",
+      "title": "Made by your team: open the agents' work in the dashboard",
+      "detail": "Everything Jarvis and the agents make (notes, drafts, Word files, rendered videos, images, PDFs) is listed under Made by your team in the Now tab, newest first with who made it, and opens right there: notes formatted, videos you can scrub, Word files as text. Open on PC and Show in folder are one click, and a file path in the feed opens it too. Only those files can be opened, never anything else on the PC."
+    },
+    {
+      "date": "2026-10-28",
+      "title": "What everyone's doing",
+      "detail": "The Agents tab now starts with one row per agent: what it's on right now (or that it's waiting on you), what it finished today, and its next job. Click a row to talk to that agent."
+    },
+    {
+      "date": "2026-10-28",
+      "title": "Two new specialists: a Researcher and a Designer",
+      "detail": "The Researcher looks things up for you and the team properly: several searches, primary sources, cross-checked and dated, and a plain \"I'm not sure\" when they disagree. The Designer reviews how the dashboard looks, makes mockups you can open in a browser, and writes up the one you pick so it's ready to build. Rename them any time (\"rename Researcher to Yen\")."
+    },
+    {
+      "date": "2026-10-28",
+      "title": "Cheaper models for routine jobs, Opus for hard ones",
+      "detail": "Each scheduled job now has a depth: quick ones (Frank's daily recap, Danny's job searches, Turk's deal scans and price checks, Rusty's menu) run on Haiku, which uses much less of your plan; weekly reviews (Frank's trading, Reuben's portfolio) run on Opus with more thinking; everything else, and anything you ask an agent yourself, stays as it was. Jarvis picks a depth when it starts an agent or a background task, and \"use Opus\" or \"think hard about this\" gets you the deep one. Coders and the Reviewer always get Opus."
+    },
+    {
+      "date": "2026-10-28",
+      "title": "Your messages never wait behind a busy agent",
+      "detail": "If you message a specialist while it's in the middle of a job, your message now starts straight away beside the job, in its own session, instead of waiting for the job to finish. More messages queue in order, at most 3 of these run at once across the team (JARVIS_PARALLEL), and stopping the agent stops both."
+    },
+    {
+      "date": "2026-10-28",
+      "title": "Approval cards say what, why and what happens next",
+      "detail": "When an agent needs your OK, the card now starts with one short line (\"Saul wants to: Send an email to Mom…\", which is what your phone's notification shows), then says exactly what it would do, why (the job it's on), and what happens if you don't answer. A labelled password or API key is hidden; Details shows the original."
+    },
+    {
+      "date": "2026-10-28",
+      "title": "One file per agent",
+      "detail": "The specialists' set-up is now one file each in the agents folder (agents/rusty.json and so on) instead of one big standing_agents.json, so editing one agent can't break the others, and a file that's mid-edit or has a mistake in it keeps working from its last good copy. Add an agent by adding a file; rename one by asking Jarvis."
+    },
+    {
+      "date": "2026-10-28",
+      "title": "A Spending Tracker on the team",
+      "detail": "A new specialist keeps track of what you spend. Download a statement (CSV) from your bank or card website and tell it where it is, send it receipts or screenshots, or just tell it (\"$14 on lunch\"). It sorts everything into categories and learns your corrections, never counts paying off a card as spending, skips anything already imported, tracks monthly budgets, compares months, and finds subscriptions with what each costs a year. It never signs in to your bank or moves money."
+    },
+    {
+      "date": "2026-10-26",
+      "title": "Agents show their job, what they're doing, and what's coming",
+      "detail": "On the dashboard map each agent now wears a badge for its job in its own colour (🍳 Chef, 📈 Trade Analyst, 🎯 Job Hunter, ✈️ Travel Planner, 🎬 Video Editor and so on) in every theme. While one works its badge pulses and a speech bubble above its name shows what it's doing right now; idle ones dim a little. Along the bottom of the map a timeline shows the next 24 hours of scheduled jobs as badges sliding towards \"now\", and a job lights up when it starts. Hover a badge on the timeline to see what it'll do."
+    },
+    {
+      "date": "2026-10-26",
+      "title": "Rename your agents",
+      "detail": "Say \"rename Chef to Bruno\" (by voice, phone or the dashboard) and Jarvis asks once, then renames the agent everywhere: it keeps its notebook, history, schedule, Telegram topic and any approvals waiting for you, and the dashboard shows the new name straight away. If another agent's instructions mention the old name, Jarvis tells you which one so you can update it."
+    },
+    {
+      "date": "2026-10-26",
+      "title": "Resize the dashboard's side panel",
+      "detail": "Drag the left edge of the side panel (the feed and tabs) to make it as wide or narrow as you like; it remembers the width, and the \"wider\" mode keeps its own. Double-click the edge to go back to the usual width."
+    },
+    {
+      "date": "2026-10-26",
+      "title": "Agents float on the dashboard, and the view stays still",
+      "detail": "The agents on the dashboard map now roam the whole map, each slowly circling Jarvis at its own speed and direction and drifting in and out (a bit faster while they're working), so the scene feels alive even when everyone is on standby. The camera no longer spins on its own; press space if you want the slow spin back."
+    },
+    {
+      "date": "2026-10-26",
+      "title": "Four dashboard tabs instead of eight",
+      "detail": "The side panel now has Now (the live feed), Agents (tasks, projects and Claude Code sessions), Usage, and System (the PC, memory and changes). Each part has a clear heading, shows up as soon as it's ready instead of waiting for the slowest one, and refreshes at its own pace. Shift+1 to 4 picks a tab."
+    },
+    {
+      "date": "2026-10-26",
+      "title": "A clearer Tasks tab on the dashboard",
+      "detail": "The Tasks tab used to say \"0 agents working\" and then list all eight specialists as \"8 active\", each with its whole instructions and a \"190h\" timer. Now \"Working on now\" shows only agents that are actually doing something, the specialists who are waiting are one row of names you can click to talk to, and \"Coming up\" shows each agent's next job in a few words with how many more follow in the next 24 hours."
+    },
+    {
+      "date": "2026-10-26",
+      "title": "Jarvis remembers everything",
+      "detail": "Jarvis used to forget anything older than the last 20 exchanges. Now every conversation (voice, phone, dashboard) and every agent job is kept for good, and Jarvis and the agents can search all of it, plus the team's messages, the agents' notebooks and your saved facts (\"what did the chef suggest last week?\", \"what did I say about the dentist?\"). The conversations are also written as daily notes you can read in Obsidian: point JARVIS_VAULT at your Obsidian vault and Jarvis writes only in its own Jarvis folder there, and can search your own notes too."
+    },
+    {
+      "date": "2026-10-26",
+      "title": "A daily health check",
+      "detail": "Every morning at 8:45 (JARVIS_HEALTH_TIME) Jarvis checks, without using Claude, that Google Calendar, Spotify, Gmail and ElevenLabs are still signed in, that there's disk space, and how the agents' jobs went over the last day: any that failed, never ran or have been stuck for hours, and whether the team service kept restarting. Problems show up in the 9:00 digest; a restart loop is reported straight away. Ask \"run a health check\" any time. Every scheduled job is now logged in memory/team/ledger.jsonl."
+    },
+    {
+      "date": "2026-10-26",
+      "title": "Fewer buzzes, and approvals that wait for you",
+      "detail": "Your phone now only buzzes for things that need you: answers to what you asked, agents' questions, approvals, problems and anything marked urgent. Scheduled reports still land in each agent's topic, but quietly, and you get one digest at 9:00, 13:00 and 18:30 (JARVIS_DIGEST_TIMES); the same news twice in 12 hours is left out. Set JARVIS_QUIET_HOURS (say 23:00-07:30) for silence overnight, or say \"do not disturb\" any time and ask \"what did I miss?\" after; reminders and timers still speak in quiet hours. When an agent needs your OK it no longer waits 10 minutes and gives up: you get an Approve / Skip / Details card, it carries on with other work, and it does the thing once you tap Approve (cards last 3 days)."
+    },
+    {
+      "date": "2026-10-26",
+      "title": "Out of ElevenLabs credits: no more delay before every sentence",
+      "detail": "The free ElevenLabs plan's 10,000 credits a month ran out around 19 October, and since then Jarvis has tried ElevenLabs before every sentence, waited for the refusal, then used the Windows voice. Now he tells you once that the credits are gone, uses the Windows voice straight away, and checks ElevenLabs again every 15 minutes, so your chosen voice comes back by itself when the credits reset or are topped up."
+    },
+    {
+      "date": "2026-10-26",
+      "title": "Speech recognition on the graphics card",
+      "detail": "Jarvis now turns your speech into text on the GTX 1060 instead of the processor: about 0.2 seconds a request instead of 1.3, just as accurate, so replies start a second sooner. If the graphics card can't be used it goes back to the processor by itself. JARVIS_STT_MODEL can pick a bigger model if he mishears you."
+    },
+    {
+      "date": "2026-10-26",
+      "title": "The orb",
+      "detail": "A glowing ring appears in the bottom-right corner when you say \"hey Jarvis\": teal while he listens (the bars move with your voice), spinning while he thinks, blue while he talks, and it shrinks away when he goes quiet. Clicks go straight through it. JARVIS_ORB=off hides it; JARVIS_ORB_CORNER and JARVIS_ORB_SIZE move and resize it. Try it with orb.py --demo."
+    },
+    {
+      "date": "2026-10-26",
+      "title": "Jarvis waits when you pause mid-thought",
+      "detail": "When you pause, a small model (Smart Turn) listens to how you said the last words. If you sound finished, Jarvis answers a little sooner than before; if you trailed off (\"send an email to, um...\"), he waits up to 2 seconds for the rest instead of cutting you off. JARVIS_SMART_TURN=off goes back to the fixed pause."
+    },
+    {
+      "date": "2026-10-26",
+      "title": "Jarvis comes back after a crash",
+      "detail": "Cutting Jarvis off mid-sentence could crash him outright (two parts of the speaker code closing the same audio stream at once). The speaker now has its own player, so that can't happen. If Jarvis still crashes for any other reason, he restarts by himself a few seconds later, and after 5 crashes in half an hour he comes back phone-only so you can still reach him. What he was doing at the crash is saved in memory/crash.log. Run startup.py shortcuts (and install, if he starts at sign-in) once to update the shortcuts."
     },
     {
       "date": "2026-10-20",

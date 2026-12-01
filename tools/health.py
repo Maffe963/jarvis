@@ -212,8 +212,8 @@ def check(announce: bool = True) -> list[tuple[str, bool | None, str, str]]:
             rows.append((key, True, f"couldn't check ({e})", ""))
     if announce:
         for key, good, what, fix in rows:
-            if key == "claude":
-                continue  # reported as it's used (brain.py)
+            if key in ("claude", "google", "spotify"):
+                continue  # Claude is reported as it's used (brain.py); the sign-ins by the daily check (team/health.py)
             if good is False:
                 problem(key, f"{NAMES[key]}: {what}.", fix)
             elif good:
@@ -230,8 +230,14 @@ def report() -> str:
 
 
 def check_health() -> str:
-    """The tool: check everything now."""
-    return "Here's how everything is doing:\n" + report()
+    """The tool: check everything now, plus the team's daily check (sign-ins, disk, how the jobs ran)."""
+    from team import client
+
+    try:
+        daily = client.health_check()
+    except Exception as e:
+        daily = f"couldn't run it ({e})"
+    return f"Here's how everything is doing:\n{report()}\n\nDaily check (sign-ins, disk space, scheduled jobs): {daily}"
 
 
 _started = False
@@ -259,8 +265,9 @@ def start() -> None:
 TOOLS = [{
     "name": "check_health",
     "description": "Check that everything Jarvis relies on works: Claude (signed in, usage limit), Telegram, the "
-                   "agent team, Tailscale and the dashboard's phone link, Google Calendar and Spotify. Use when the "
-                   "user asks you to check yourself, or whether something is set up or working.",
+                   "agent team, Tailscale and the dashboard's phone link, Google Calendar, Spotify and Gmail sign-ins, "
+                   "disk space and how the scheduled jobs ran. Use when the user asks for a health check, to check "
+                   "yourself, or whether something is set up or working.",
     "input_schema": {"type": "object", "properties": {}},
 }]
 TOOL_MAP = {"check_health": check_health}

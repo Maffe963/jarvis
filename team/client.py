@@ -210,8 +210,8 @@ def follow(say) -> None:
 
 # ---------- Jarvis's tools ----------
 
-def create_agent(name: str, role: str, task: str, kind: str = "agent", repo: str = "") -> str:
-    return call("create_agent", name=name, role=role, task=task, kind=kind, repo=repo)
+def create_agent(name: str, role: str, task: str, kind: str = "agent", repo: str = "", depth: str = "standard") -> str:
+    return call("create_agent", name=name, role=role, task=task, kind=kind, repo=repo, depth=depth)
 
 
 def message_agent(agent: str, text: str, via: str = "jarvis") -> str:
@@ -220,6 +220,16 @@ def message_agent(agent: str, text: str, via: str = "jarvis") -> str:
 
 def stop_agent(agent: str) -> str:
     return call("stop_agent", agent=agent)
+
+
+def rename_agent(agent: str, new_name: str) -> str:
+    return call("rename_agent", agent=agent, new_name=new_name)
+
+
+def confirmation(name: str, inputs: dict) -> str | None:
+    if name == "rename_agent":
+        return f"Rename {inputs.get('agent', 'that agent')} to {inputs.get('new_name', '')}?"
+    return None
 
 
 def restart_team() -> str:
@@ -236,6 +246,10 @@ def start_specialists() -> str:
 
 def clear_finished() -> str:
     return call("clear_finished")
+
+
+def health_check() -> str:
+    return call("health_check")
 
 
 def team_status() -> str:
@@ -288,6 +302,8 @@ def open_dashboard() -> str:
 
 
 text = {"type": "string"}
+from tools.background import DEPTH  # quick / standard / deep (brain.TIERS)
+
 TOOLS = [
     {
         "name": "create_agent",
@@ -312,7 +328,8 @@ TOOLS = [
             "role": {"type": "string", "description": "One line: what this agent is responsible for"},
             "task": {"type": "string", "description": "Full instructions, including who to hand results to"},
             "kind": {"type": "string", "enum": ["agent", "coder"], "description": "'coder' for programming"},
-            "repo": {"type": "string", "description": "For coders: which code repository"}},
+            "repo": {"type": "string", "description": "For coders: which code repository"},
+            "depth": DEPTH},
             "required": ["name", "role", "task"]}
     },
     {
@@ -328,6 +345,13 @@ TOOLS = [
         "input_schema": {"type": "object", "properties": {"agent": text}, "required": ["agent"]}
     },
     {
+        "name": "rename_agent",
+        "description": "Rename an agent (\"rename Chef to Bruno\", \"call the trade analyst Max\"). It keeps everything: "
+                       "notebook, history, schedule, Telegram topic, waiting approvals. Use the agent's current name "
+                       "or id, and the exact new name the user said.",
+        "input_schema": {"type": "object", "properties": {"agent": text, "new_name": text}, "required": ["agent", "new_name"]}
+    },
+    {
         "name": "restart_team",
         "description": "Restart the agent team (\"restart the team\", \"restart the agents\"), e.g. after an "
                        "update or when it seems stuck. Every agent, specialists included, carries on where it was: "
@@ -337,7 +361,7 @@ TOOLS = [
     {
         "name": "start_specialists",
         "description": "Bring back any standing specialists that were stopped (with their notes and Telegram "
-                       "topics), and start any newly added to standing_agents.json.",
+                       "topics), and start any newly added to agents/.",
         "input_schema": {"type": "object", "properties": {}, "required": []}
     },
     {
@@ -392,4 +416,4 @@ TOOL_MAP = {"create_agent": create_agent, "message_agent": message_agent, "stop_
             "team_status": team_status, "agent_result": agent_result, "team_messages": team_messages,
             "open_dashboard": open_dashboard, "set_dashboard_theme": set_dashboard_theme,
             "send_dashboard_link": send_dashboard_link, "restart_team": restart_team,
-            "start_specialists": start_specialists, "clear_finished": clear_finished}
+            "start_specialists": start_specialists, "clear_finished": clear_finished, "rename_agent": rename_agent}

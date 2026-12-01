@@ -1,0 +1,17 @@
+{
+  "_about": "Specialists that stay on Jarvis's team for good (see team/standing.py), one file per agent in this folder: agents/<name>.json = {\"<Name>\": {...}}. Edit an agent's instructions or schedule in its own file, add one with a new file, or set \"enabled\": false to turn one off; the order they're listed in is \"_order\" here. Rename one by asking Jarvis (\"rename Rusty to ...\"), not by editing the name, so its notebook and history come along. Then send /restart team.",
+  "_order": [
+    "Saul",
+    "Frank",
+    "Reuben",
+    "Terry",
+    "Danny",
+    "Turk",
+    "Livingston",
+    "Rusty",
+    "Linus",
+    "Researcher",
+    "Designer",
+    "Doc"
+  ]
+}

@@ -85,8 +85,7 @@ def speak(text: str) -> bool:
                     gap = max(0, int((now - start) / ENVELOPE_STEP_S) - len(env))
                     env = np.concatenate([env, np.zeros(gap, dtype=np.float32), _envelope(audio, rate)])
                     _playback = (start, env)
-                    sd.play(audio, samplerate=rate)
-                    sd.wait()  # returns early if stop() is called
+                    _play(audio, rate, _interrupted)  # returns early if stop() is called
                     if _interrupted.is_set():
                         return False
                 return True
@@ -130,13 +129,46 @@ def wait_until_quiet() -> None:
 
 
 def _render(text: str) -> tuple[np.ndarray, int]:
-    if _elevenlabs_enabled():
+    global eleven_problem
+    if _elevenlabs_enabled() and time.time() >= _eleven_down_until:
         try:
-            return _render_elevenlabs(text)
+            audio, rate = _render_elevenlabs(text)
+            if eleven_problem:
+                print(f"[tts] ElevenLabs is working again ({eleven_problem} cleared)")
+                eleven_problem = ""
+            return audio, rate
         except Exception as e:
-            print(f"[tts] ElevenLabs failed ({e}); falling back to local voice")
+            _eleven_failed(e)
     with _local_lock:
         return _render_local(text)
+
+
+# Out of credits used to mean a failed ElevenLabs call (and a long error in the log) before every sentence, all
+# falling back to the Windows voice. Now: one short log line, one heads-up, and ElevenLabs skipped for 15 minutes.
+ELEVEN_RETRY_S = 15 * 60
+eleven_problem = ""  # why ElevenLabs isn't being used right now ("" = it's fine)
+_eleven_down_until = 0.0
+
+
+def _eleven_failed(error: Exception) -> None:
+    global eleven_problem, _eleven_down_until
+    text = str(getattr(error, "body", "") or error)
+    detail = re.search(r"'message': '([^']+)'", text)
+    if "quota_exceeded" in text or "exceeds your quota" in text:
+        first = eleven_problem != "out of credits"
+        eleven_problem, _eleven_down_until = "out of credits", time.time() + ELEVEN_RETRY_S
+        print(f"[tts] ElevenLabs is out of credits: Windows voice for now, trying again in {ELEVEN_RETRY_S // 60} min")
+        if first:
+            threading.Thread(target=_heads_up, daemon=True).start()  # not from this thread: it's mid-speech
+        return
+    print(f"[tts] ElevenLabs failed ({(detail.group(1) if detail else text)[:180]}); Windows voice for this one")
+
+
+def _heads_up() -> None:
+    from tools import system
+
+    system.announce("Heads up, sir: I've run out of ElevenLabs credits, so it's the Windows voice until they're "
+                    "topped up or the month resets.")
 
 
 ENVELOPE_STEP_S = 0.02
@@ -176,7 +208,66 @@ def playback_level(t0: float, t1: float, how: str = "mean") -> float:
 def stop() -> None:
     """Stop whatever is being said right now (safe to call from any thread)."""
     _interrupted.set()
-    sd.stop()
+    _stop_clips()
+
+
+# Our own player instead of sd.play/sd.wait/sd.stop. Those share one module-level stream, so on barge-in
+# sd.stop() (barge-in thread) and sd.wait() (speaking thread) could both close it at once: a double
+# Pa_CloseStream that corrupts the heap and kills the process with no Python error (0xc0000374 / 0xc0000005 in
+# ntdll). Now only the thread that starts a clip ever stops or closes its stream; stop() from anywhere flags it.
+class _Clip:
+    def __init__(self, audio: np.ndarray, rate: int) -> None:
+        self.data = audio.reshape(len(audio), -1)
+        self.pos = 0
+        self.stopped = threading.Event()
+        self.finished = threading.Event()
+        self.stream = sd.OutputStream(samplerate=rate, channels=self.data.shape[1], dtype=self.data.dtype,
+                                      callback=self._fill, finished_callback=self.finished.set)
+
+    def _fill(self, outdata, frames, time_info, status) -> None:  # PortAudio's thread
+        # Ends like sd.play: one block after the audio runs out, without waiting for the device buffer to
+        # drain (CallbackStop would add ~0.15 s before every sentence).
+        if self.stopped.is_set() or self.pos >= len(self.data):
+            outdata.fill(0)
+            raise sd.CallbackAbort
+        chunk = self.data[self.pos:self.pos + frames]
+        outdata[:len(chunk)] = chunk
+        outdata[len(chunk):] = 0
+        self.pos += frames
+
+
+_clips: set[_Clip] = set()
+_clips_lock = threading.Lock()
+
+
+def _stop_clips() -> None:
+    with _clips_lock:
+        for clip in _clips:
+            clip.stopped.set()
+
+
+def _play(audio: np.ndarray, rate: int, cancelled: threading.Event | None = None) -> None:
+    """Play a clip and wait until it ends or is stopped. Starting one stops any other, like sd.play did."""
+    _stop_clips()
+    with _clips_lock:
+        clip = _Clip(audio, rate)
+        _clips.add(clip)
+        if cancelled is not None and cancelled.is_set():  # stop() came just before this clip was listed
+            clip.stopped.set()
+    try:
+        clip.stream.start()
+        while not clip.finished.wait(0.05) and not clip.stopped.is_set():
+            pass
+    finally:
+        try:
+            if clip.stopped.is_set():
+                clip.stream.abort()
+            else:
+                clip.stream.stop()
+        finally:
+            clip.stream.close()
+            with _clips_lock:
+                _clips.discard(clip)
 
 
 def _render_local(text: str) -> tuple[np.ndarray, int]:

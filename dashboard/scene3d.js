@@ -1585,7 +1585,7 @@ export function createScene(container, hooks) {
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.copy(HOME.target); controls.enableDamping = true; controls.dampingFactor = .07;
   controls.maxPolarAngle = Math.PI * .47; controls.minDistance = 5; controls.maxDistance = 40;
-  controls.autoRotate = true; controls.autoRotateSpeed = .35;
+  controls.autoRotate = false; controls.autoRotateSpeed = .35;   // space turns the slow spin on (it used to be on by default)
 
   let scene, composer, theme, themeKey;
   const nodes = {};            // id -> { group, pick, label, kind, status, spawnAt, info }
@@ -1700,8 +1700,9 @@ export function createScene(container, hooks) {
     return pos;
   }
   // back the camera off when the team spreads wider than the view
-  let fit = 1, userMoved = false;
+  let fit = 1, userMoved = false, roamMax = 10;   // how far out agents roam: the widest spot in the layout
   function fitTo(pos) {
+    roamMax = Math.max(6, ...Object.values(pos).map(p => Math.hypot(p.x, p.z)));
     const spread = Math.max(7, ...Object.values(pos).map(p => Math.abs(p.x) * 1.15), ...Object.values(pos).map(p => Math.abs(p.z) * 1.4));
     const want = Math.min(1.45, Math.max(1, spread / 8.2));
     if (Math.abs(want - fit) < .04) return;
@@ -1721,11 +1722,19 @@ export function createScene(container, hooks) {
     const group = theme.node(kind, colorFor(status), info);
     const pick = new THREE.Mesh(new THREE.SphereGeometry(group.userData.height * .62, 12, 8), new THREE.MeshBasicMaterial({ visible: false }));
     pick.userData.nodeId = id; group.add(pick);
-    const label = makeLabel(id); label.position.y = group.userData.height + .2; group.add(label);
+    let emblem = null;
+    if (kind === "agent" && hooks.jobLook) {   // what it does, at a glance, in every theme
+      const look = hooks.jobLook(info);
+      // a crisp HTML badge pinned to the middle of the agent's own shape (the 3D glow would wash a sprite out)
+      const div = document.createElement("div"); div.className = "emblem3d";
+      div.style.setProperty("--c", look.color); div.textContent = look.icon;
+      emblem = new CSS2DObject(div); emblem.position.y = group.userData.height * .5; group.add(emblem);
+    }
+    const label = makeLabel(id); label.position.y = group.userData.height + (emblem ? .55 : .2); group.add(label);
     const aura = kind === "agent" ? makeAura(group.userData.height, colorFor(status)) : null;
     if (aura) group.add(aura);
     scene.add(group);
-    nodes[id] = { group, pick, label, kind, status, info, aura, auraLevel: 0, spawnAt: kind === "agent" ? performance.now() : null, base: new THREE.Vector3() };
+    nodes[id] = { group, pick, label, kind, status, info, aura, emblem, auraLevel: 0, spawnAt: kind === "agent" ? performance.now() : null, base: new THREE.Vector3() };
     if (kind === "agent") {
       const line = makeLink(id); links[id] = line; scene.add(line);
     }
@@ -1780,7 +1789,7 @@ export function createScene(container, hooks) {
     const n = nodes[id]; if (!n) return;
     const name = n.kind === "agent" ? n.info.name : n.kind === "jarvis" ? hooks.words().jarvis : hooks.words().user;
     const sub = n.kind === "agent" ? hooks.statusWord(n.status) : "";
-    const doing = n.kind === "agent" && !FINISHED.includes(n.status) ? (hooks.activityOf(id) || "") : "";
+    const doing = n.kind === "agent" && ACTIVE.includes(n.status) ? (hooks.activityOf(id) || "") : "";
     const icon = themeKey === "village" && n.kind === "agent"
       ? ({ starting: "🧳", working: "🔨", waiting: "💤", "needs you": "❗", done: "💰", stopped: "🏳️", failed: "💥" }[n.status] || "🔨") : "";
     const badge = themeKey === "village" && n.kind === "agent" ? hooks.roleIcon(n.info) : "";
@@ -1788,10 +1797,11 @@ export function createScene(container, hooks) {
     const working = n.kind === "agent" && (n.status === "working" || n.status === "starting");
     n.label.element.classList.toggle("working", working);
     n.label.element.classList.toggle("idle", n.kind === "agent" && n.status === "waiting");
+    if (n.emblem) n.emblem.element.className = `emblem3d ${ACTIVE.includes(n.status) ? "busy" : FINISHED.includes(n.status) ? "done" : "idle"}`;
     n.label.element.innerHTML =
+      (doing ? `<div class="doing">${escapeHtml(doing.length > 34 ? doing.slice(0, 33) + "…" : doing)}</div>` : "") +
       `${icon ? `<div class="bubble">${icon}</div>` : ""}<div class="name">${star}${badge ? `<span class="badge">${badge}</span>` : ""}${escapeHtml(name)}</div>` +
-      (sub ? `<div class="state" style="--c:#${new THREE.Color(colorFor(n.status)).getHexString()}">${working ? '<span class="cog">⚙</span>' : ""}${escapeHtml(sub)}</div>` : "") +
-      (doing ? `<div class="doing">${escapeHtml(doing.length > 30 ? doing.slice(0, 29) + "…" : doing)}</div>` : "");
+      (sub ? `<div class="state" style="--c:#${new THREE.Color(colorFor(n.status)).getHexString()}">${working ? '<span class="cog">⚙</span>' : ""}${escapeHtml(sub)}</div>` : "");
   }
 
   function recolor(id) {
@@ -1817,7 +1827,7 @@ export function createScene(container, hooks) {
   // ---- building a theme ----
   function build(key) {
     if (scene) {
-      for (const n of Object.values(nodes)) n.label.element.remove();
+      for (const n of Object.values(nodes)) { n.label.element.remove(); n.emblem?.element.remove(); }
       for (const tag of labels.domElement.querySelectorAll(".msg3d")) tag.remove();
       scene.traverse(o => { o.geometry?.dispose(); (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m?.dispose()); });
     }
@@ -1898,7 +1908,7 @@ export function createScene(container, hooks) {
       updateLabel(id);
     }
     for (const id of Object.keys(nodes)) if (nodes[id].kind === "agent" && !agents[id]) {
-      scene.remove(nodes[id].group); nodes[id].label.element.remove(); scene.remove(links[id]); delete nodes[id]; delete links[id];
+      scene.remove(nodes[id].group); nodes[id].label.element.remove(); nodes[id].emblem?.element.remove(); scene.remove(links[id]); delete nodes[id]; delete links[id];
     }
     updateLabel("jarvis"); updateLabel("user");
     const pos = layout(); fitTo(pos);
@@ -2017,7 +2027,20 @@ export function createScene(container, hooks) {
     controls.update();
     for (const [id, n] of Object.entries(nodes)) {
       const g = n.group, u = g.userData;
-      g.position.lerp(n.base, Math.min(1, dt * 4));            // glide when the layout changes
+      if (n.kind === "agent" && n.placed) {
+        // Agents roam the whole map: each one slowly circles Jarvis at its own speed and in its own direction,
+        // drifting in and out between near the middle and the edge of the view, and bobbing (busy ones a little
+        // faster). Ground-based themes (houses, buildings) roam without lifting off.
+        n.home ??= g.position.clone();
+        n.home.lerp(n.base, Math.min(1, dt * 4));            // its spot in the layout: where its path starts
+        const s = n.seed ??= Math.abs([...id].reduce((h, c) => h * 31 + c.charCodeAt(0) | 0, 7)) % 1000 / 159;
+        const pace = (ACTIVE.includes(n.status) ? 1.4 : 1) * (.028 + (s % 1) * .03) * (Math.floor(s * 10) % 2 ? 1 : -1);
+        n.roam = (n.roam || 0) + pace * dt;
+        const ang = Math.atan2(n.home.z, n.home.x) + n.roam + Math.sin(t * .07 + s) * .5;
+        const r = Math.min(roamMax, Math.max(4.2, Math.hypot(n.home.x, n.home.z) * (.72 + .38 * Math.sin(t * .09 + s * 1.3))));
+        g.position.set(Math.cos(ang) * r, n.home.y + (u.ground ? 0 : .4 + Math.sin(t * .61 + s * 1.7) * .35), Math.sin(ang) * r);
+        g.rotation.z = u.ground ? 0 : Math.sin(t * .47 + s) * .05;
+      } else g.position.lerp(n.base, Math.min(1, dt * 4));     // glide when the layout changes
       if (n.spawnAt) {
         const k = Math.min(1, (now - n.spawnAt) / 800); g.scale.setScalar(Math.max(.001, easeBack(k)));
         if (k >= 1) n.spawnAt = null;

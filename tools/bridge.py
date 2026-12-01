@@ -9,16 +9,18 @@ import secrets
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from tools import made
 from tools.registry import TOOLS, run_tool
 
 
 class ToolBridge:
     def __init__(self, allowed: set[str] | None = None, cancelled: threading.Event | None = None,
-                 log: list[str] | None = None, extra: dict | None = None) -> None:
+                 log: list[str] | None = None, extra: dict | None = None, label: str = "Jarvis") -> None:
         """`allowed`: tool names this session may use (None = all). `cancelled` / `log`: see run_tool.
         `extra`: {name: (schema, handler(inputs) -> str)} tools only this session has (e.g. an agent's own)."""
         self.token = secrets.token_urlsafe(32)
         self.allowed, self.cancelled, self.log = allowed, cancelled, log
+        self.label = label  # whose session: files its tools make are logged as theirs (tools/made.py)
         extra = extra or {}
         tools = [t for t in TOOLS if allowed is None or t["name"] in allowed] + [schema for schema, _ in extra.values()]
         self.confirm = None      # set by brain.py before each turn
@@ -54,6 +56,7 @@ class ToolBridge:
                         result = extra[body["name"]][1](body.get("input") or {})
                     except Exception as e:
                         result = f"Tool error: {e}"
+                    made.note(bridge.label, body["name"], result)
                     self._reply({"result": result})
                     return
                 if bridge.allowed is not None and body["name"] not in bridge.allowed:
@@ -62,6 +65,7 @@ class ToolBridge:
                 with bridge._lock:
                     result = run_tool(body["name"], body.get("input") or {}, bridge.confirm, bridge.acknowledge,
                                       bridge.cancelled, bridge.log)
+                made.note(bridge.label, body["name"], result)
                 self._reply({"result": result})
 
             def _reply(self, data) -> None:

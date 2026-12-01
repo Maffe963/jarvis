@@ -34,7 +34,7 @@ def _make_icon() -> None:
     tray._icon_image(False).resize((256, 256)).save(ICON, sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (256, 256)])
 
 
-def _make_shortcut(path: str, arguments: str = "main.py --tray",
+def _make_shortcut(path: str, arguments: str = "keepalive.py --tray",
                    description: str = "Jarvis: click to turn on, click again to turn off") -> None:
     _make_icon()
     # Values go in through environment variables so paths with spaces need no quoting.

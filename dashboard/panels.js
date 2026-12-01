@@ -1,10 +1,15 @@
 // The side panel's views besides the activity feed: what's being worked on, Claude Code sessions, Claude usage,
 // projects, the PC, and what Jarvis remembers. Loaded after the main script; uses its TOKEN, T, PLAIN, agents,
-// esc() and openDrawer(). Each view is fetched from /insights when shown, and refreshed while it stays open.
+// esc() and openDrawer(). Four tabs; each shows one or more parts, and each part is fetched from /insights when
+// shown and refreshed at its own pace while it stays open.
 (() => {
-  const VIEWS = [["feed", "Feed"], ["tasks", "Tasks"], ["sessions", "Sessions"], ["usage", "Usage"],
-                 ["projects", "Projects"], ["system", "PC"], ["memory", "Memory"], ["changes", "Changes"]];
-  const REFRESH = { tasks: 5000, sessions: 8000, usage: 30000, projects: 30000, system: 3000, memory: 20000, changes: 60000 };
+  const VIEWS = [["feed", "Now"], ["agents", "Agents"], ["usage", "Usage"], ["system", "System"]];
+  const PARTS = { agents: ["board", "tasks", "projects", "sessions"], usage: ["usage"], system: ["system", "memory", "changes"] };
+  const TITLES = { board: "What everyone's doing", tasks: "Tasks", projects: "Projects", sessions: "Claude Code sessions",
+                   system: "PC", memory: "Memory", changes: "Changes" };
+  const OLD = { tasks: "agents", sessions: "agents", projects: "agents", memory: "system", changes: "system" };  // saved views from before
+  const REFRESH = { board: 5000, tasks: 5000, sessions: 8000, usage: 30000, projects: 30000, system: 3000, memory: 20000, changes: 60000 };
+  const cache = {};   // part -> { data, at }: a part is refetched only when its own refresh time is up
   const aside = document.querySelector("aside"), nav = document.getElementById("views"), panel = document.getElementById("panel");
   let view = "feed", timer = null, wide = false;
   const opened = new Set();   // <details> left open, kept open across refreshes
@@ -38,6 +43,20 @@
 
   // ---------- views ----------
   const RENDER = {
+    board(d) {   // one row per agent: now · done today · waiting on you · next
+      if (!d.rows.length) return none("Nobody's on the team yet.");
+      const time = s => new Date(s).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      return `<table class="board"><tr><th>Agent</th><th>Now</th><th>Done today</th><th>Next</th></tr>${d.rows.map(r => {
+        const now = r.waiting.length ? `<span class="tag" style="--c:var(--bad)">waiting on you</span> <span class="meta">${esc(r.waiting.join(" · "))}</span>`
+          : r.now ? `<span class="dotc live" style="--c:${color(r.status)}"></span>${esc(r.now)}`
+          : `<span class="meta">${esc(PLAIN[r.status] || r.status)}</span>`;
+        const done = r.done_count ? `<b>${r.done_count}</b> <span class="meta">${r.done.map(j => `${j.ok ? "✓" : "⚠"} ${esc(j.job.replace(/^\(Scheduled job[^)]*\)\s*/, "").replace(/^Message from the user[^:]*:\s*/, "you: "))}`).join(" · ")}</span>`
+          : `<span class="meta">—</span>`;
+        const next = r.next ? `${esc(when(r.next.when))}<div class="meta">${esc(r.next.label)}</div>` : `<span class="meta">—</span>`;
+        return `<tr class="click" data-agent="${esc(r.id)}"><td><b>${r.kind === "standing" ? "★ " : ""}${esc(r.name)}</b></td>
+          <td class="clamp">${now}</td><td class="clamp">${done}</td><td>${next}</td></tr>`;
+      }).join("")}</table>`;
+    },
     changes(d) {
       const OUTCOME = { done: ["✅", "var(--good)"], failed: ["⚠️", "var(--bad)"], waiting: ["⏳", "var(--you)"], skipped: ["⏭", "var(--bad)"] };
       const day = s => new Date(s + "T12:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
@@ -64,23 +83,38 @@
       let html = `<div class="kpis">${kpi(d.agents.filter(a => ["working", "starting"].includes(a.status)).length, "agents working", color("working"))}` +
         kpi(d.background.length, "background tasks") + kpi(needs, "need you", needs ? "var(--bad)" : "") +
         kpi(d.scheduled.length ? esc(when(next.when).replace(/^today /, "")) : "—", next ? `next: ${next.agent}` : "nothing scheduled") + "</div>";
-      html += h3("Working on now", `${d.agents.length} active`);
+      // Only agents actually doing something. An always-on specialist's "task" is its whole job description and
+      // its start time is when the team service first made it, so it shows its role and steps instead.
+      html += h3("Working on now", d.agents.length ? `${d.agents.length}` : "");
       html += d.agents.length ? d.agents.map(a => `<div class="card click" data-agent="${esc(a.id)}" style="--c:${color(a.status)}">
-          <div class="top"><span class="dotc ${["working", "starting", "needs you"].includes(a.status) ? "live" : ""}"></span><b>${esc(a.name)}</b>
+          <div class="top"><span class="dotc live"></span><b>${esc(a.name)}</b>
           <span class="tag soft">${esc(KIND[a.kind] || a.kind)}</span><span class="meta">${esc(PLAIN[a.status] || a.status)}</span>
-          <span class="meta" style="margin-left:auto">${a.steps} steps · ${elapsed(a.started)}</span></div>
-          <div class="clamp">${esc(a.task)}</div>
+          <span class="meta" style="margin-left:auto">${a.steps} steps${a.kind === "standing" ? "" : " · " + elapsed(a.started)}</span></div>
+          <div class="clamp">${esc(a.kind === "standing" ? a.role : a.task)}</div>
           ${a.doing ? `<div class="meta clamp">↳ ${esc(a.doing)}</div>` : ""}
           ${a.repo ? `<div class="meta">⎇ ${esc(a.repo)} · ${esc(a.branch)}</div>` : ""}</div>`).join("")
-        : none("No agents are working. Ask Jarvis to put a team on something.");
+        : none("Nobody is working on anything right now.");
+      const standby = d.standby || [];   // missing until the dashboard server restarts onto this version
+      if (standby.length) {
+        html += h3("Standing by", `${standby.length} · click one to talk to it`);
+        html += `<div class="card"><div class="top">${standby.map(a => `<span class="tag click" data-agent="${esc(a.id)}"
+            title="${esc((a.role || "") + (a.kind === "standing" ? "" : " (" + (PLAIN[a.status] || a.status) + ")"))}">${a.kind === "standing" ? "★ " : ""}${esc(a.name)}</span>`).join("")}</div></div>`;
+      }
       if (d.background.length) {
         html += h3("Background tasks");
         html += d.background.map(t => `<div class="card" style="--c:var(--accent)"><div class="top"><span class="dotc live"></span><b>${esc(t.title)}</b>
           <span class="meta" style="margin-left:auto">since ${esc(t.started)} · ${t.steps} steps</span></div><div class="meta clamp">${esc(t.task)}</div></div>`).join("");
       }
-      html += h3("Coming up", "scheduled jobs");
-      html += d.scheduled.length ? `<table>${d.scheduled.map(j => `<tr><td style="white-space:nowrap">${esc(when(j.when))}</td><td><b>${esc(j.agent)}</b>
-          <div class="meta clamp">${esc(j.task)}</div></td></tr>`).join("")}</table>` : none("No scheduled jobs.");
+      // One row per agent: its next job, and how many more follow in the next 24 hours (Ghostwriter checks mail 5 times)
+      const byAgent = [];
+      for (const j of d.scheduled) {
+        const row = byAgent.find(r => r.agent === j.agent);
+        row ? row.more++ : byAgent.push({ ...j, more: 0 });
+      }
+      html += h3("Coming up", "next 24 hours");
+      html += byAgent.length ? `<table>${byAgent.map(j => `<tr><td style="white-space:nowrap">${esc(when(j.when))}</td><td><b>${esc(j.agent)}</b>
+          ${j.more ? `<span class="meta">· then ${j.more} more</span>` : ""}<div class="meta clamp" title="${esc(j.task)}">${esc(j.label || j.task)}</div></td></tr>`).join("")}</table>`
+        : none("Nothing scheduled in the next 24 hours.");
       if (d.reminders.length) html += h3("Reminders") + `<table>${d.reminders.map(r => `<tr><td style="white-space:nowrap">${esc(when(r.due))}</td><td>${esc(r.message)}</td></tr>`).join("")}</table>`;
       const done = [...d.finished.map(a => ({ name: a.name, status: a.status, what: a.task })),
                     ...d.background_done.map(t => ({ name: t.title, status: t.status, what: `background · ${t.finished}` }))];
@@ -223,24 +257,35 @@
   async function load() {
     clearTimeout(timer);
     if (view === "feed") return;
-    const shown = view;
-    try {
-      const data = await get(shown);
+    const shown = view, parts = PARTS[shown], now = Date.now();
+    const paint = () => {   // what's arrived so far; a slow part (Sessions scans every process) doesn't hold up the rest
       if (shown !== view) return;
-      if (data && data.error && !Array.isArray(data)) panel.innerHTML = `<div class="err">Couldn't load this: ${esc(data.error)}</div>`;
-      else {
-        const top = panel.scrollTop;
-        panel.innerHTML = `<div class="ptools">${TOKEN ? "" : '<form method="post" action="/logout"><button class="grow">Sign out</button></form>'}` +
-          `<button class="grow" data-grow="1">${wide ? "⇥ narrower" : "⇤ wider"}</button></div>` + RENDER[shown](data);
-        panel.scrollTop = top;
-      }
+      const html = parts.map(p => {
+        const data = cache[p] && cache[p].data, title = parts.length > 1 ? `<div class="part-title">${esc(TITLES[p])}</div>` : "";
+        const body = !cache[p] ? none("Loading…") : data && data.error && !Array.isArray(data)
+          ? `<div class="err">Couldn't load this: ${esc(data.error)}</div>` : RENDER[p](data);
+        return `<section>${title}${body}</section>`;
+      }).join("");
+      const top = panel.scrollTop;
+      panel.innerHTML = `<div class="ptools">${TOKEN ? "" : '<form method="post" action="/logout"><button class="grow">Sign out</button></form>'}` +
+        `<button class="grow" data-grow="1">${wide ? "⇥ narrower" : "⇤ wider"}</button></div>` + html;
+      panel.scrollTop = top;
+    };
+    try {
+      await Promise.all(parts.filter(p => !cache[p] || now - cache[p].at >= REFRESH[p]).map(async p => {
+        const data = await get(p);
+        cache[p] = { data, at: Date.now() };
+        paint();
+      }));
+      paint();
     } catch (e) {
       if (shown === view) panel.innerHTML = `<div class="err">Couldn't reach Jarvis (${esc(e.message)}). Retrying…</div>`;
     }
-    if (shown === view && !document.hidden) timer = setTimeout(load, REFRESH[shown]);
+    if (shown === view && !document.hidden) timer = setTimeout(load, Math.min(...parts.map(p => REFRESH[p])));
   }
   function show(next) {
-    view = next;
+    view = OLD[next] || next;
+    if (view !== "feed") for (const p of PARTS[view]) delete cache[p];   // opening a tab always shows fresh data
     try { localStorage.setItem("jarvis-view", view); } catch (e) {}
     aside.classList.toggle("panel", view !== "feed");
     aside.classList.toggle("big", wide && view !== "feed");
@@ -249,6 +294,44 @@
     window.dispatchEvent(new Event("resize"));   // the map's width may have changed
   }
   nav.addEventListener("click", ev => { const b = ev.target.closest("button"); if (b) show(b.dataset.view); });
+
+  // ---------- resizing: drag the panel's left edge; normal and "wider" each keep their own width ----------
+  const main = aside.parentElement, grip = document.getElementById("grip");
+  const widthVar = () => aside.classList.contains("big") ? "--aside-w-big" : "--aside-w";
+  for (const v of ["--aside-w", "--aside-w-big"]) {
+    try { const w = localStorage.getItem("jarvis" + v); if (w) main.style.setProperty(v, w + "px"); } catch (e) {}
+  }
+  let dragging = null;
+  grip.addEventListener("pointerdown", ev => {
+    ev.preventDefault();
+    grip.setPointerCapture(ev.pointerId);
+    dragging = { v: widthVar(), frame: 0 };
+    document.body.classList.add("resizing");
+  });
+  grip.addEventListener("pointermove", ev => {
+    if (!dragging) return;
+    const w = Math.round(Math.max(260, Math.min(window.innerWidth - 320, window.innerWidth - ev.clientX)));
+    main.style.setProperty(dragging.v, w + "px");
+    dragging.w = w;
+    cancelAnimationFrame(dragging.frame);   // the map redraws for its new size once per frame, not per mouse move
+    dragging.frame = requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+  });
+  const stop = () => {
+    if (!dragging) return;
+    try { if (dragging.w) localStorage.setItem("jarvis" + dragging.v, dragging.w); } catch (e) {}
+    dragging = null;
+    document.body.classList.remove("resizing");
+    window.dispatchEvent(new Event("resize"));
+  };
+  grip.addEventListener("pointerup", stop);
+  grip.addEventListener("pointercancel", stop);
+  grip.addEventListener("dblclick", () => {   // back to the default width
+    const v = widthVar();
+    main.style.removeProperty(v);
+    try { localStorage.removeItem("jarvis" + v); } catch (e) {}
+    window.dispatchEvent(new Event("resize"));
+  });
+
   panel.addEventListener("click", ev => {
     if (ev.target.closest("[data-grow]")) {
       wide = !wide;
@@ -263,9 +346,9 @@
     if (key) ev.target.open ? opened.add(key) : opened.delete(key);
   }, true);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
-  document.addEventListener("keydown", ev => {   // shift + 1-7 picks a view
+  document.addEventListener("keydown", ev => {   // shift + 1-4 picks a view
     if (ev.target.tagName === "INPUT" || !ev.shiftKey) return;
-    const i = "!@#$%^&".indexOf(ev.key);
+    const i = "!@#$".indexOf(ev.key);
     if (i >= 0 && VIEWS[i]) { ev.preventDefault(); show(VIEWS[i][0]); }
   });
 
@@ -289,6 +372,7 @@
   }
 
   try { wide = localStorage.getItem("jarvis-panel-wide") === "1"; view = localStorage.getItem("jarvis-view") || "feed"; } catch (e) {}
+  view = OLD[view] || view;   // a tab saved before the tabs were merged
   if (!VIEWS.some(([k]) => k === view)) view = "feed";
   show(view);
   updateChip();

@@ -1,0 +1,554 @@
+"""Quick offline checks of the parts that are easy to break, so an edit can't quietly break them (idea from Oli's Jarvis).
+
+    .venv/Scripts/python.exe -X utf8 selftest.py      # ~15 s; plays only silence, changes nothing of yours
+
+Run it after editing Jarvis and before restarting it. Each check prints PASS or FAIL; the exit code is the number
+of failures. State files go to a temp folder; nothing is sent anywhere, and no Claude, Telegram or account is used
+(Smart Turn and the speech model are skipped if they aren't downloaded yet).
+"""
+import json
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from datetime import datetime
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, ROOT)
+TMP = tempfile.mkdtemp(prefix="jarvis-selftest-")
+failures: list[str] = []
+
+
+def check(name: str, ok) -> None:
+    print(("PASS " if ok else "FAIL ") + name, flush=True)
+    if not ok:
+        failures.append(name)
+
+
+def section(name: str, run) -> None:
+    print(f"\n== {name}")
+    try:
+        run()
+    except Exception as e:
+        import traceback
+
+        traceback.print_exc()
+        check(f"{name} ran without crashing ({e})", False)
+
+
+def imports() -> None:
+    import importlib
+    import pkgutil
+
+    import main  # noqa: F401
+    import team_service  # noqa: F401
+    import tray  # noqa: F401
+    from tools import registry
+
+    # every module, including the ones only loaded later (team/telegram_team.py once broke the team service at start)
+    broken = []
+    for folder in ("team", "tools", "voice", "memory", "dashboard"):
+        for found in pkgutil.iter_modules([os.path.join(ROOT, folder)]):
+            try:
+                importlib.import_module(f"{folder}.{found.name}")
+            except Exception as e:
+                broken.append(f"{folder}/{found.name}.py: {type(e).__name__}: {e}")
+    for name in ("brain", "keepalive", "orb", "launcher", "telegram_bot", "startup"):   # mcp_server needs its session's env
+        try:
+            importlib.import_module(name)
+        except Exception as e:
+            broken.append(f"{name}.py: {type(e).__name__}: {e}")
+    if broken:
+        print("\n".join(broken))
+    names = [t["name"] for t in registry.TOOLS]
+    check("every module imports", not broken)
+    check("every tool has a handler", not [n for n in names if n not in registry.TOOL_MAP])
+    check("no tool is listed twice", len(names) == len(set(names)))
+    with open(os.path.join(ROOT, "changes.json"), encoding="utf-8") as f:
+        check("changes.json is valid", "done" in json.load(f))
+
+
+def speaker() -> None:
+    import numpy as np
+
+    from voice import tts
+
+    clean = 0
+    for _ in range(30):  # the barge-in race that used to crash Jarvis: stop() from another thread mid-clip
+        tts._interrupted.clear()
+        t = threading.Thread(target=tts._play, args=(np.zeros((16000, 1), dtype=np.int16), 16000, tts._interrupted))
+        t.start()
+        time.sleep(random.uniform(0, 0.12))
+        tts.stop()
+        t.join(3)
+        clean += not t.is_alive()
+    check("stopping mid-sentence from another thread, 30 times", clean == 30 and not tts._clips)
+    tts._interrupted.clear()
+    began = time.monotonic()
+    tts._play(np.zeros((8000, 1), dtype=np.int16), 16000)
+    check("a 0.5 s clip plays in under 0.75 s (no gap between sentences)", time.monotonic() - began < 0.75)
+    tts._eleven_down_until, tts.eleven_problem = 0.0, ""
+    said = []
+    from tools import system
+
+    system.set_announcer(said.append)
+    tts._eleven_failed(Exception("{'detail': {'code': 'quota_exceeded', 'message': 'This request exceeds your quota'}}"))
+    time.sleep(0.2)
+    check("out of ElevenLabs credits: skipped 15 min, said once",
+          tts._eleven_down_until > time.time() + 800 and len(said) == 1)
+    tts._eleven_down_until, tts.eleven_problem = 0.0, ""
+
+
+def keepalive() -> None:
+    folder = os.path.join(TMP, "keepalive")
+    os.makedirs(os.path.join(folder, "memory"))
+    shutil.copy(os.path.join(ROOT, "keepalive.py"), folder)
+    with open(os.path.join(folder, "main.py"), "w") as f:  # crashes twice, then exits normally
+        f.write("import os\nf = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'n')\n"
+                "n = int(open(f).read()) if os.path.exists(f) else 0\nopen(f, 'w').write(str(n + 1))\n"
+                "os._exit(3 if n < 2 else 0)\n")
+    code = subprocess.call([sys.executable, os.path.join(folder, "keepalive.py"), "--tray"], timeout=40)
+    with open(os.path.join(folder, "n")) as f:
+        runs = int(f.read())
+    check("keepalive restarts after a crash and stops on a normal exit", code == 0 and runs == 3)
+
+
+def listening() -> None:
+    import numpy as np
+
+    from voice import mic, stt, turn
+
+    real = mic.read
+    blocks = iter([np.full(1280, 0.05, np.float32)] * 13 + [np.zeros(1280, np.float32)] * 80)
+    mic.read = lambda timeout=None: next(blocks)
+    seen = []
+    watcher = threading.Thread(target=lambda: [seen.append(stt.listening.is_set()) or time.sleep(0.01) for _ in range(5)])
+    try:
+        watcher.start()
+        audio = stt.record_until_silence()
+    finally:
+        mic.read = real
+        watcher.join()
+    check("a request is recorded up to the pause", 1.0 <= len(audio) / 16000 <= 3.5)
+    check("the orb sees 'listening' while recording, and not after", any(seen) and not stt.listening.is_set())
+    if os.path.exists(turn.MODEL_PATH):
+        check("Smart Turn answers in under 0.5 s",
+              (lambda t: (turn.probability(np.zeros(16000, np.float32)), time.monotonic() - t)[1] < 0.5)(time.monotonic()))
+    else:
+        print("skip Smart Turn (not downloaded yet; Jarvis gets it on first start)")
+
+
+def messenger_and_approvals() -> None:
+    from team import agents, approvals, events, messenger
+    from tools import attention, registry
+
+    messenger.STATE_FILE = os.path.join(TMP, "messenger.json")
+    approvals.STATE_FILE = os.path.join(TMP, "approvals.json")
+    attention.STATE_FILE = os.path.join(TMP, "attention.json")
+    os.environ["JARVIS_QUIET_HOURS"] = ""
+    posted = []
+    messenger.post = lambda text, thread, quiet: posted.append((text, quiet))
+    check("an answer to you buzzes now", messenger.notify_now("Chef", "Here's dinner", answer=True))
+    check("a scheduled report waits for the digest", not messenger.notify_now("Trade Analyst", "Recap: 3 trades today"))
+    check("the same report again is left out", not messenger.notify_now("Trade Analyst", "Recap: 5 trades today"))
+    check("the digest is one loud message", "Trade Analyst" in messenger.digest() and posted[-1][1] is False)
+    check("urgent things are never dropped as repeats",
+          messenger.notify_now("X", "Delete report_2.txt?", urgent=True)
+          and messenger.notify_now("X", "Delete report_3.txt?", urgent=True))
+    os.environ["JARVIS_QUIET_HOURS"] = "00:00-23:59"
+    check("quiet hours hold even urgent things", not messenger.notify_now("Job Hunter", "[urgent] closes tonight"))
+    os.environ["JARVIS_QUIET_HOURS"] = ""
+
+    emit, deliver = events.emit, agents.deliver
+    seen, told = [], []
+    events.emit = lambda kind, **d: seen.append(d) or {}
+    agents.deliver = lambda sender, to, text, via="": told.append(to) or "ok"
+    try:
+        approvals.current.key = 'send_email:{"to": "a@b.c"}'
+        check("an agent's risky action is parked with a card",
+              "Parked" in str(approvals.request("Send it?", "Ghostwriter", "g1")) and seen[-1].get("parked"))
+        check("Approve tells the agent", approvals.decide(seen[-1]["approval"], True) and told == ["g1"])
+        check("the approved action then goes through, once",
+              approvals.request("Send it?", "Ghostwriter", "g1") is True
+              and "Parked" in str(approvals.request("Send it?", "Ghostwriter", "g1")))
+        old = seen[-1]["approval"]
+        os.remove(approvals.STATE_FILE)  # lost or unreadable: an old card must not match the next approval
+        approvals.current.key = 'delete_file:{"path": "x"}'
+        approvals.request("Delete it?", "Ghostwriter", "g1")
+        check("an old card can't approve a different action", seen[-1]["approval"] != old
+              and not approvals.decide(old, True))
+        approvals.current.key = ""
+        # a task agent (one job, then done) waits for the answer: a parked card would be answered after it had gone
+        find, ask = agents.find, approvals.ask
+        agents.find = lambda who: type("TaskAgent", (), {"kind": "agent", "task": "Redesign the app"})() if who == "t1" else None
+        approvals.ask = lambda q, who, agent, timeout=0: ("waited", timeout)
+        try:
+            check("a task agent waits for your answer instead of a parked card",
+                  approvals.request("Overwrite review.py?", "UI Rebuilder", "t1") == ("waited", approvals.TASK_WAIT_S))
+        finally:
+            agents.find, approvals.ask = find, ask
+        reports = []
+        report, messenger.report = messenger.report, lambda who, text, urgent=False: reports.append(text)
+        deliver_ok, agents.deliver = agents.deliver, lambda s, to, text, via="": "No active teammate called 'g9'."
+        try:
+            approvals.current.key = 'write_file:{"path": "y"}'
+            approvals.request("Overwrite y?", "Gone", "g9")
+            approvals.decide(seen[-1]["approval"], True)
+            check("an OK for an agent that's gone says so instead of vanishing",
+                  seen[-1].get("gone") is True and reports and "already stopped" in reports[-1])
+        finally:
+            agents.deliver, messenger.report, approvals.current.key = deliver_ok, report, ""
+        ran = []
+        registry.TOOL_MAP["_selftest"] = lambda **kw: ran.append(1) or "done"
+        real = registry.needs_confirmation
+        registry.needs_confirmation = lambda name, inputs: "Risky?" if name == "_selftest" else real(name, inputs)
+        try:
+            parked = registry.run_tool("_selftest", {}, confirm=lambda q: "Parked: card sent",
+                                       cancelled=threading.Event(), log=[])
+            check("a parked answer never runs the tool", not ran and parked == "Parked: card sent")
+            registry.run_tool("_selftest", {}, confirm=lambda q: True, cancelled=threading.Event(), log=[])
+            check("a real yes does", ran == [1])
+        finally:
+            registry.needs_confirmation = real
+            del registry.TOOL_MAP["_selftest"]
+    finally:
+        events.emit, agents.deliver, messenger.post = emit, deliver, None
+
+    from team import cards
+
+    short, full = cards.card("Saul", "Send an email to Mom saying hi?", "Check new emails", "it lets this go in 3 days.")
+    check("a card has a short line and What / Why / if you don't answer",
+          short == "Saul wants to: Send an email to Mom saying hi" and "What: Send an email" in full
+          and "Why: it's on its job \"Check new emails\"" in full and "If you don't answer" in full)
+    check("a card hides a labelled key but keeps a long link",
+          "[hidden]" in cards.card("X", "set token=abc123")[1] and "x" * 40 in cards.card("X", "open https://a.b/" + "x" * 40)[1])
+
+    said = []
+    attention.setup(said.append, None)
+    attention.deliver("Sir, Chef says: dinner")
+    attention.deliver("Sir, Chef says: dinner")
+    check("a repeat announcement isn't said twice", said == ["Sir, Chef says: dinner"])
+    os.environ["JARVIS_QUIET_HOURS"] = "00:00-23:59"
+    attention.deliver("Sir, your timer is done.")
+    attention.deliver("Sir, Job Hunter has finished.")
+    os.environ["JARVIS_QUIET_HOURS"] = ""
+    check("quiet hours: timers still speak, agent news is held",
+          said[-1] == "Sir, your timer is done." and "Job Hunter" in attention.missed())
+
+
+def health() -> None:
+    from team import health as h
+    from team import ledger
+
+    ledger.LEDGER_FILE = os.path.join(TMP, "ledger.jsonl")
+    h.STATE_FILE = os.path.join(TMP, "health.json")
+    h._sign_ins = lambda: []  # no accounts in a selftest
+    ledger.add("service")
+    ledger.add("started", agent="Chef", job="dinner")
+    ledger.add("finished", agent="Chef", job="dinner", outcome="failed", error="boom")
+    ledger.add("missed", agent="Ghostwriter", job="inbox", why="the agent isn't running")
+    result = h.check()
+    check("the health check reports failed and missed jobs", "boom" in result and "Ghostwriter" in result)
+    reports = []
+    from team import messenger
+
+    messenger.report = lambda sender, text, urgent=False: reports.append(text)
+    os.environ["JARVIS_HEALTH_TIME"] = "00:00"
+    h.daily(datetime.now())
+    h.daily(datetime.now())
+    check("it runs once a day", len(reports) == 1)
+
+
+def memory() -> None:
+    from memory import archive, search
+
+    os.environ["JARVIS_VAULT"] = os.path.join(TMP, "vault")
+    os.makedirs(os.path.join(TMP, "vault", "Notes"))
+    with open(os.path.join(TMP, "vault", "Notes", "Curry.md"), "w", encoding="utf-8") as f:
+        f.write("# Green curry\n\nThai basil and coconut milk.\n")
+    archive.TURNS, archive.AGENTS = os.path.join(TMP, "turns.jsonl"), os.path.join(TMP, "agents.jsonl")
+    search.APPEND_ONLY = (archive.TURNS, archive.AGENTS, os.path.join(TMP, "messages.jsonl"))
+    search.MESSAGES, search.NOTEBOOKS = search.APPEND_ONLY[2], os.path.join(TMP, "notebooks")
+    search.FACTS, search.DB_FILE = os.path.join(TMP, "facts.json"), os.path.join(TMP, "search.db")
+    archive.turn("history.json", "What did the dentist say?", "Wisdom teeth out in spring.")
+    archive.agent_job("Chef", "(Scheduled job) dinners", "Monday: bibimbap.")
+    check("an old chat is found", "spring" in search.recall("dentist"))
+    check("an agent job is found", "bibimbap" in search.recall("bibimbap"))
+    from tools import files
+
+    real = files.allowed_folders
+    try:
+        files.allowed_folders = lambda: []  # not your real grants: they may well cover the temp folder
+        check("a vault outside the folders Jarvis may read isn't searched", "Curry" not in search.recall("thai basil"))
+        files.allowed_folders = lambda: [TMP]
+        check("your own vault notes are found once the folder is allowed", "Curry" in search.recall("thai basil"))
+    finally:
+        files.allowed_folders = real
+    check("Jarvis's daily note is written for Obsidian",
+          os.path.exists(os.path.join(TMP, "vault", "Jarvis", "Conversations", time.strftime("%Y-%m-%d") + ".md")))
+    check("nothing new: the index reads nothing", search.update() == 0)
+    log = search.MESSAGES  # the team service trims messages.jsonl by rewriting it without the oldest lines
+    lines = [json.dumps({"from": "Chef", "to": "Jarvis", "text": f"message {i} " + "x" * 60, "time": i}) for i in range(6)]
+    with open(log, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    search.update()
+    with open(log, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines[3:] + [json.dumps({"from": "Chef", "to": "Jarvis", "text": "kimchi stew " + "y" * 200,
+                                                   "time": 9})]) + "\n")
+    check("a trimmed message log is re-read, nothing lost", "kimchi" in search.recall("kimchi stew"))
+    check("...and nothing doubled", search.recall("message").count("team message") == 3)
+
+
+def renaming() -> None:
+    from team import agents, approvals, events, messages, standing
+
+    folder = os.path.join(TMP, "rename")
+    os.makedirs(os.path.join(folder, "notebooks"))
+    messages.FOLDER = folder
+    standing.AGENTS_DIR = os.path.join(folder, "agents")
+    standing.NOTEBOOKS, standing.STATE_FILE = os.path.join(folder, "notebooks"), os.path.join(folder, "state.json")
+    agents.STATE_FILE, approvals.STATE_FILE = os.path.join(folder, "agents.json"), os.path.join(folder, "approvals.json")
+    from team import agentfiles
+
+    agentfiles.write({"_about": "x", "Chef": {"role": "Cook", "instructions": "Cook."},
+                      "Planner": {"role": "Plans", "instructions": "Ask the Chef for meals."}}, standing.AGENTS_DIR)
+    with open(standing.notebook_path("Chef"), "w", encoding="utf-8") as f:
+        f.write("Allergic to nuts.\n")
+    with open(standing.STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump({"ran": {"Chef|0|07:30|2026-10-26": "2026-10-26T07:30"}}, f)   # the shape the scheduler writes
+    emit, events.emit = events.emit, lambda kind, **d: {}
+    try:
+        chef = agents.Agent("Chef", "Cook", "Cook.", {"kind": "standing"})
+        agents._agents[chef.id] = chef
+        result = agents.rename_agent("chef", "Bruno")
+        check("rename moves the definition, notebook and state",
+              list(standing.definitions()) == ["Bruno", "Planner"] and "nuts" in standing.notebook("Bruno")
+              and agents.find("Bruno") is chef
+              and standing._state()["ran"] == {"Bruno|0|07:30|2026-10-26": "2026-10-26T07:30"})
+        standing.due_jobs()   # the scheduler still reads the state after a rename (it once turned it into a list)
+        check("...and the scheduler can still read the schedule state", isinstance(standing._state()["ran"], dict))
+        check("...and says which agents still mention the old name", "Planner" in result)
+        check("...with its own file renamed", sorted(os.listdir(standing.AGENTS_DIR)) == ["_team.json", "bruno.json", "planner.json"])
+        check("a name that's taken is refused", "already called" in agents.rename_agent("Bruno", "Planner"))
+    finally:
+        events.emit = emit
+        agents._agents.pop(chef.id, None)
+
+
+def spending_ledger() -> None:
+    from datetime import date as day
+
+    from team import spending
+    from tools import files
+
+    folder = os.path.join(TMP, "spending")
+    os.makedirs(folder)
+    spending.LEDGER_FILE = os.path.join(folder, "spending.json")
+    allowed, files.is_allowed = files.is_allowed, lambda p: True
+    card, bank = os.path.join(folder, "card.csv"), os.path.join(folder, "checking.csv")
+    with open(card, "w", encoding="utf-8") as f:  # a card export: purchases negative, a payment positive
+        f.write("Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n"
+                "09/03/2026,09/04/2026,STARBUCKS STORE 1234,Food,Sale,-5.75,\n"
+                "09/03/2026,09/04/2026,STARBUCKS STORE 1234,Food,Sale,-5.75,\n"
+                "09/05/2026,09/05/2026,NETFLIX.COM,Bills,Sale,-15.49,\n"
+                "10/05/2026,10/05/2026,NETFLIX.COM,Bills,Sale,-15.49,\n"
+                "10/07/2026,10/08/2026,GLOWBERRY STUDIO,Shopping,Sale,-80.00,\n"
+                "10/09/2026,10/09/2026,AMAZON MKTPL*AB12CD,Shopping,Return,20.00,\n"
+                "10/10/2026,10/10/2026,AUTOMATIC PAYMENT - THANK,,Payment,400.00,\n")
+    with open(bank, "w", encoding="utf-8") as f:  # a bank export: separate debit and credit columns
+        f.write("Date,Description,Debit,Credit,Balance\n10/01/2026,WHOLE FOODS #10293,62.10,,900\n"
+                "10/02/2026,ACME CORP PAYROLL,,1500.00,2400\n")
+    try:
+        tools = {name: handler for name, (schema, handler) in spending.spending_tools(
+            None, lambda name, desc, props=None, req=None: {"name": name}, {"type": "string"}).items()}
+        first = tools["spend_import"]({"path": card, "account": "Card"})
+        check("a card statement imports, purchases read as spending", "Imported 7" in first
+              and "purchases negative" in first)
+        check("importing it again adds nothing", "Imported 0" in tools["spend_import"]({"path": card, "account": "Card"}))
+        check("a debit/credit bank statement imports", "Imported 2" in tools["spend_import"]({"path": bank}))
+        data = spending._load()
+        coffee = [t for t in data["transactions"] if "STARBUCKS" in t["merchant"]]
+        check("two real identical coffees on one day both count", len(coffee) == 2)
+        payment = next(t for t in data["transactions"] if "PAYMENT" in t["merchant"])
+        check("a card payment isn't spending", payment["category"] == "Transfers")
+        check("payroll is income", next(t for t in data["transactions"] if "PAYROLL" in t["merchant"])["category"] == "Income")
+        tools["spend_categorize"]({"merchant": "Glowberry Studio", "category": "Personal Care"})
+        tools["spend_add"]({"transactions": [{"date": "2026-10-11", "amount": "$30", "merchant": "Glowberry Studio #2"}]})
+        glow = [t for t in spending._load()["transactions"] if "GLOWBERRY" in t["merchant"].upper()]
+        check("a correction applies to past and future purchases", {t["category"] for t in glow} == {"Personal Care"})
+        tools["spend_budget"]({"category": "Personal Care", "monthly": 100})
+        october = spending.report(spending._load(), "2026-10", today=day(2026, 10, 31))
+        check("the month's total leaves out payments and income",   # 15.49 + 80 - 20 + 62.10 + 30
+              "Spent $167.59" in october and "Income: $1,500.00" in october)
+        check("going over a budget is flagged", "OVER by $10.00" in october)
+        subs = spending.recurring(spending._load()["transactions"], today=day(2026, 10, 20))
+        check("a monthly subscription is found", [s["merchant"] for s in subs] == ["NETFLIX.COM"]
+              and subs[0]["every"] == "monthly")
+        check("periods are understood", spending._period("last month", day(2026, 10, 15))[:2] == (day(2026, 9, 1), day(2026, 9, 30)))
+    finally:
+        files.is_allowed = allowed
+
+
+def claude_code_crash() -> None:
+    import brain
+
+    # A stand-in for Claude Code that prints its error as plain text (not JSON) and exits, like a real failure
+    fake = "import sys; sys.stdin.readline(); print('API Error: 529 overloaded_error', flush=True); sys.exit(3)"
+    session = brain.ClaudeCodeSession("test", set(), threading.Event(), label="selftest")
+    session._cmd = [sys.executable, "-c", fake, "--system-prompt", "test"]
+    printed = []
+    brain.print = lambda *a, **k: printed.append(" ".join(map(str, a)))  # type: ignore[attr-defined]
+    try:
+        session.ask([{"role": "user", "content": "hi"}], lambda q: False)
+        check("a crashed Claude Code is reported", False)
+    except brain.BackendError as e:
+        check("a crashed Claude Code's reason and exit code are kept", any(
+            "529 overloaded_error" in p and "exit code 3" in p for p in printed))
+        check("...and it's told in plain words", "overloaded" in str(e))
+    finally:
+        del brain.print  # back to the built-in
+        session.close()
+
+
+def documents_prices_downloads() -> None:
+    import io as io_
+    import urllib.request
+
+    import docx as word
+    import pymupdf
+    from PIL import Image, ImageDraw
+
+    from team import standing, video
+    from tools import files, watch
+
+    folder = os.path.join(TMP, "documents")
+    os.makedirs(folder)
+    allowed, files.is_allowed = files.is_allowed, lambda p: True
+    try:
+        text_pdf, scan_pdf, word_doc = (os.path.join(folder, n) for n in ("statement.pdf", "scan.pdf", "lease.docx"))
+        doc = pymupdf.open()
+        doc.new_page().insert_text((72, 72), "Statement total $123.45 for October")
+        doc.new_page().insert_text((72, 72), "Page two: Netflix 15.49")
+        doc.save(text_pdf)
+        picture = Image.new("RGB", (600, 300), "white")
+        ImageDraw.Draw(picture).text((20, 20), "a scanned receipt", fill="black")
+        buffer = io_.BytesIO()
+        picture.save(buffer, format="PNG")
+        scan = pymupdf.open()
+        scan.new_page().insert_image(pymupdf.Rect(0, 0, 600, 300), stream=buffer.getvalue())
+        scan.save(scan_pdf)
+        lease = word.Document()
+        lease.add_paragraph("Monthly rent is $1,800.")
+        table = lease.add_table(rows=1, cols=2)
+        table.rows[0].cells[0].text, table.rows[0].cells[1].text = "Deposit", "$1,800"
+        lease.save(word_doc)
+        check("read_file reads a PDF's text", "$123.45" in files.read_file(text_pdf) and "Netflix" in files.read_file(text_pdf))
+        check("...and only the pages asked for", "Netflix" in video.view_file(text_pdf, "2")
+              and "$123.45" not in video.view_file(text_pdf, "2"))
+        shown = video.view_file(scan_pdf)
+        check("a scanned PDF is shown as pictures of its pages", isinstance(shown, list)
+              and any(b.get("type") == "image" for b in shown) and "pictures" in files.read_file(scan_pdf))
+        lease_text = files.read_file(word_doc)
+        check("a Word document's paragraphs and tables are read", "$1,800." in lease_text and "Deposit | $1,800" in lease_text)
+        old = os.path.join(folder, "old.doc")
+        open(old, "wb").write(b"\xd0\xcf\x11\xe0old word")
+        check("an old .doc says what to do", ".docx" in files.read_file(old))
+    finally:
+        files.is_allowed = allowed
+
+    class Reply(io_.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    yahoo = json.dumps({"chart": {"result": [{"timestamp": [1790000000 + n * 86400 for n in range(40)],
+                                              "indicators": {"quote": [{"close": [100.0 + n for n in range(39)] + [None]}]}}]}})
+    stooq = "Date,Open,High,Low,Close\n2026-10-01,1,1,1,50\n2026-10-02,1,1,1,51\n"
+    real_open = urllib.request.urlopen
+    try:
+        urllib.request.urlopen = lambda req, timeout=0: Reply((yahoo if "yahoo" in req.full_url else stooq).encode())
+        check("prices come from Yahoo (a gap in the data skipped)", standing._prices("SPY")["close"] == 138.0)
+
+        def yahoo_down(req, timeout=0):
+            if "yahoo" in req.full_url:
+                raise OSError("down")
+            return Reply(stooq.encode())
+        urllib.request.urlopen = yahoo_down
+        check("...and from Stooq when Yahoo fails", standing._prices("SPY")["close"] == 51.0)
+    finally:
+        urllib.request.urlopen = real_open
+
+    import yt_dlp
+    from yt_dlp.utils import DownloadError
+
+    attempts = []
+
+    class FakeYDL:
+        def __init__(self, options):
+            self.options = options
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def extract_info(self, url, download):
+            attempts.append(self.options["writesubtitles"])
+            if self.options["writesubtitles"]:
+                raise DownloadError("Unable to download video subtitles for 'en': HTTP Error 429: Too Many Requests")
+            open(self.options["outtmpl"].replace("%(ext)s", "mp4"), "wb").write(b"video")
+            return {"title": "t", "duration": 30}
+
+    real_ydl, real_downloads = yt_dlp.YoutubeDL, watch.DOWNLOADS
+    yt_dlp.YoutubeDL, watch.DOWNLOADS = FakeYDL, os.path.join(TMP, "downloads")
+    try:
+        got, meta, captions = watch._download("https://youtube.com/watch?v=selftest")
+        check("refused captions: the video is still downloaded, without them",
+              attempts == [True, False] and os.path.isfile(got) and captions is None)
+    finally:
+        yt_dlp.YoutubeDL, watch.DOWNLOADS = real_ydl, real_downloads
+
+
+def travel_and_safety() -> None:
+    import types
+
+    from team import standing
+    from tools import offline, search
+
+    check("offline brain never shows a made-up tool's JSON",
+          offline._parse('{"tool": "cleanup_processes", "args": {}}') == (None, ""))
+    check("read_web_page won't read this PC or the home network",
+          all("home network" in search.read_web_page(u) for u in ("http://localhost:8765/", "http://127.0.0.1/",
+                                                                  "http://192.168.1.1/")))
+    real_state = standing._travel_state
+    standing._travel_state = lambda: {"wallet": {"Chase Ultimate Rewards": {"balance": 50000}}}
+    try:
+        tools = {n: h for n, (schema, h) in standing._travel_tools(types.SimpleNamespace(name="Turk")).items()}
+        check("award_options finds Virgin Atlantic for a Delta flight", "Virgin Atlantic" in tools["award_options"]({"airline": "DL"}))
+        check("a poor points price is called not worth it", "not worth it" in tools["award_value"](
+            {"cash_price": 500, "points": 80000, "taxes_fees": 6, "program": "Virgin Atlantic", "transferred": True}))
+        check("a good points price is called worth it", "✅" in tools["award_value"](
+            {"cash_price": 500, "points": 25000, "taxes_fees": 6, "program": "Virgin Atlantic", "transferred": True}))
+        check("airline_hubs knows Boston's airlines", "Delta" in tools["airline_hubs"]({"airports": "BOS"}))
+    finally:
+        standing._travel_state = real_state
+
+if __name__ == "__main__":
+    os.environ.pop("JARVIS_QUIET_HOURS", None)
+    for name, run in [("Imports", imports), ("Speaker", speaker), ("Keepalive", keepalive),
+                      ("Listening", listening), ("Messenger, approvals, quiet hours", messenger_and_approvals),
+                      ("Health check", health), ("Memory", memory), ("Renaming", renaming),
+                      ("Spending ledger", spending_ledger), ("Claude Code crash", claude_code_crash),
+                      ("Documents, prices, downloads", documents_prices_downloads),
+                      ("Travel and safety", travel_and_safety)]:
+        section(name, run)
+    shutil.rmtree(TMP, ignore_errors=True)
+    print(f"\n{'All checks passed.' if not failures else f'{len(failures)} failed: ' + '; '.join(failures)}", flush=True)
+    os._exit(len(failures))

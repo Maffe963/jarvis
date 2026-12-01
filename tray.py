@@ -1,6 +1,6 @@
 """Run Jarvis in the background with an icon by the clock (this is what the Jarvis shortcut starts).
 
-    .venv/Scripts/pythonw.exe main.py --tray
+    .venv/Scripts/pythonw.exe keepalive.py --tray   (restarts it after a crash; or main.py --tray directly)
 
 Output goes to memory/jarvis.log instead of a console window. Starting Jarvis while it's already running
 turns the running one off, so the shortcut works as an on/off switch.
@@ -15,9 +15,11 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 LOG_FILE = os.path.join(ROOT, "memory", "jarvis.log")
 MAX_LOG_BYTES = 1_000_000
 OFF_SWITCH = "Local\\JarvisTurnOff"
+CRASH_FILE = os.path.join(ROOT, "memory", "crash.log")
 
 _mutex = None
 _icon = None
+_crash_log = None  # kept open: faulthandler writes to it at the moment of a crash
 
 
 def claim_single_instance() -> bool:
@@ -74,19 +76,43 @@ def _icon_image(muted: bool):
     return img
 
 
+def _state() -> str:
+    """What Jarvis is doing right now, for the orb."""
+    from voice import mic, stt, tts
+
+    main = sys.modules.get("__main__")  # main.py runs as the program itself, so use that copy, not a new import
+    if mic.muted.is_set():
+        return "muted"
+    if tts.speaking.is_set():
+        return "speaking"
+    if stt.listening.is_set():
+        return "listening"
+    if hasattr(main, "busy") and main.busy():
+        return "thinking"
+    return "idle"
+
+
 def _redirect_output() -> None:
     if os.path.exists(LOG_FILE) and os.path.getsize(LOG_FILE) > MAX_LOG_BYTES:
         os.replace(LOG_FILE, LOG_FILE + ".old")
     log = open(LOG_FILE, "a", encoding="utf-8", buffering=1)
     sys.stdout = sys.stderr = log
+    # A native crash leaves no Python traceback; faulthandler writes what every thread was doing to crash.log.
+    import faulthandler
+
+    if os.path.exists(CRASH_FILE) and os.path.getsize(CRASH_FILE) > MAX_LOG_BYTES:
+        os.replace(CRASH_FILE, CRASH_FILE + ".old")
+    global _crash_log
+    _crash_log = open(CRASH_FILE, "a", encoding="utf-8")
+    faulthandler.enable(_crash_log, all_threads=True)
 
 
-def _shutdown() -> None:
+def _shutdown(code: int = 0) -> None:
     import brain
 
     if brain._session is not None:
         brain._session.close()
-    os._exit(0)  # the voice loop and its threads can't be interrupted politely
+    os._exit(code)  # the voice loop and its threads can't be interrupted politely
 
 
 def _open_dashboard() -> None:
@@ -101,6 +127,8 @@ def _open_dashboard() -> None:
 def run(run_voice) -> None:
     global _icon
     if not claim_single_instance():
+        if os.environ.get("JARVIS_RESTARTED"):
+            return  # keepalive restarting after a crash, but Jarvis was started again meanwhile: leave that one on
         turn_off_running_jarvis()  # the shortcut is an on/off switch
         return
     _redirect_output()
@@ -125,10 +153,15 @@ def run(run_voice) -> None:
     _icon = icon
     mic.on_change.append(redraw)  # also when it's switched from Telegram or the dashboard
     icon.run_detached()
+    import orb  # the floating ring in the corner (JARVIS_ORB=off hides it)
+
+    orb.start(_state)
+    crashed = False
     try:
         run_voice()
     except Exception:
         traceback.print_exc()
+        crashed = True
     finally:
         icon.stop()
-        _shutdown()
+        _shutdown(1 if crashed else 0)  # 1: keepalive starts it again

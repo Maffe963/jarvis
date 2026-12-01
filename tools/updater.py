@@ -120,7 +120,9 @@ def _restart_after_reply(note: str = "✅ Restarted and back online.") -> None:
     """Start a fresh Jarvis once this one has exited (a new copy can't start while this one runs). The new one sends
     `note` to the phone once it's up."""
     os.environ["JARVIS_RESTART_NOTE"] = note  # the restart helper, and so the new Jarvis, inherit it
-    args = [PYTHONW if "--tray" in sys.argv else PYTHON, os.path.join(ROOT, "main.py"), *sys.argv[1:]]
+    tray = "--tray" in sys.argv
+    script = "keepalive.py" if tray else "main.py"  # in the tray, come back under keepalive (restarts after a crash)
+    args = [PYTHONW if tray else PYTHON, os.path.join(ROOT, script), *sys.argv[1:]]
     subprocess.Popen([PYTHONW, "-c", RESTART_SCRIPT, str(os.getpid()), *args], cwd=ROOT,
                      creationflags=subprocess.DETACHED_PROCESS)
     from tools import system

@@ -23,7 +23,7 @@ from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv(os.path.join(ROOT, ".env"))
 
-from team import agents, approvals, client, events, messages  # noqa: E402
+from team import agents, approvals, client, events, health, messages  # noqa: E402
 from tools import system  # noqa: E402
 
 LOG_FILE = os.path.join(messages.FOLDER, "service.log")
@@ -33,16 +33,19 @@ VERSION = client.code_version()
 
 # What Jarvis can ask the service to do: name -> (function, the inputs it takes)
 CALLS = {
-    "create_agent": (lambda name, role, task, kind="agent", repo="": agents.create_agent(
-        name, role, task, kind if kind in agents.KINDS else "agent", repo), ("name", "role", "task", "kind", "repo")),
+    "create_agent": (lambda name, role, task, kind="agent", repo="", depth="standard": agents.create_agent(
+        name, role, task, kind if kind in agents.KINDS else "agent", repo, depth=depth),
+                     ("name", "role", "task", "kind", "repo", "depth")),
     "message_agent": (agents.message_agent, ("agent", "text", "via")),
     "stop_agent": (agents.stop_agent, ("agent",)),
     "team_status": (agents.team_status, ()),
     "agent_result": (agents.agent_result, ("agent",)),
     "team_messages": (agents.team_messages, ("agent", "limit", "updates")),
     "answer_approval": (agents.answer_approval, ("approval", "yes")),
+    "rename_agent": (agents.rename_agent, ("agent", "new_name")),
     "start_specialists": (agents.sync_standing, ()),
     "clear_finished": (agents.clear_finished, ()),
+    "health_check": (lambda: health.check(), ()),
 }
 
 
@@ -61,8 +64,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            pass  # the caller hung up (e.g. Jarvis restarting): nothing to do, and not worth a traceback
 
     def do_GET(self):
         url = urllib.parse.urlparse(self.path)
@@ -208,14 +214,23 @@ def main() -> None:
     from team import telegram_team
 
     telegram_team.start()  # before restoring, so it sees the resumed agents' messages
+    from team import ledger, messenger
+
+    ledger.add("service", pid=os.getpid(), version=VERSION)
+    messenger.start()  # digests, urgent messages held over quiet hours, approvals that expired
+    health.start()     # the daily health check, and a heads-up if the service keeps restarting
     print(f"[team] resumed {agents.restore()} agent(s); listening on port {server.server_address[1]}")
     print(f"[team] standing agents: {agents.sync_standing()}")
     from team import standing
 
     def run_job(name: str, text: str) -> None:
         agent = next((a for a in agents.active() if a.kind == "standing" and a.name == name), None)
+        job = " ".join(text.split())[:80]
         if agent:
+            ledger.add("queued", agent=name, job=job)
             agent.put(text)
+        else:
+            ledger.add("missed", agent=name, job=job, why="the agent isn't running")
 
     standing.scheduler(run_job)
     try:

@@ -17,6 +17,7 @@ BLOCK = 1280  # 80 ms, what openWakeWord expects
 _blocks: queue.Queue = queue.Queue()
 _stream = None
 muted = threading.Event()  # while set, Jarvis hears only silence
+level = 0.0  # loudness (peak) of the latest 80 ms, for the orb's voice bars
 STATE_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "memory", "mic.json")
 on_change: list = []  # called after set_listening (the tray icon redraws)
 
@@ -50,9 +51,11 @@ except (OSError, ValueError, AttributeError):
 
 
 def _on_audio(indata, frames, time_info, status) -> None:
+    global level
     block = indata[:, 0].copy()
     if muted.is_set():
         block[:] = 0
+    level = float(np.abs(block).max()) if len(block) else 0.0
     _blocks.put(block)
 
 

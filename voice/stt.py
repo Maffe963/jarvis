@@ -6,7 +6,7 @@ from collections import deque
 import numpy as np
 from faster_whisper import WhisperModel
 
-from voice import mic, tts
+from voice import mic, tts, turn
 from voice.mic import BLOCK, SAMPLE_RATE
 
 SPEECH_START_BLOCKS = 3  # 240 ms of sound before it counts as speech
@@ -17,12 +17,65 @@ _model = None
 _model_lock = threading.Lock()  # loaded in the background when waking from standby
 
 
+CPU_MODELS = ("tiny.en", "base.en", "small.en", "tiny", "base", "small")  # bigger ones are too slow on the CPU
+
+
+def _cuda_ready() -> bool:
+    """Let CTranslate2 find NVIDIA's cuBLAS/cuDNN DLLs (the nvidia-* pip packages in the venv), if there's a GPU."""
+    try:
+        import ctranslate2
+
+        if ctranslate2.get_cuda_device_count() < 1:
+            return False
+        import nvidia
+
+        for base in nvidia.__path__:
+            for name in os.listdir(base):
+                folder = os.path.join(base, name, "bin")
+                if os.path.isdir(folder):
+                    os.add_dll_directory(folder)
+                    if folder not in os.environ.get("PATH", ""):
+                        os.environ["PATH"] = folder + os.pathsep + os.environ.get("PATH", "")
+        return True
+    except Exception:
+        return False
+
+
+def _gpu_compute_type() -> str:
+    """The fastest type this GPU supports: float16 needs a 20-series or newer; older cards (a GTX 1060) use int8."""
+    import ctranslate2
+
+    supported = ctranslate2.get_supported_compute_types("cuda")
+    return next((t for t in ("float16", "int8_float16", "int8", "float32") if t in supported), "float32")
+
+
+def _load_model() -> WhisperModel:
+    """JARVIS_STT_MODEL (default base.en) on the GPU when there is one (JARVIS_STT_DEVICE=cpu forces the CPU).
+
+    On a GTX 1060, base.en took 0.19 s a request on the GPU against 1.27 s on the CPU, just as accurate; small.en,
+    distil-large-v3 and large-v3-turbo were 0.4-0.9 s and no more accurate on clear speech. The GPU model is tried
+    on a second of silence before it's used: a missing CUDA DLL only shows up then.
+    """
+    name = os.environ.get("JARVIS_STT_MODEL", "").strip()
+    if os.environ.get("JARVIS_STT_DEVICE", "auto").lower() != "cpu" and _cuda_ready():
+        gpu_name = name or "base.en"
+        try:
+            compute = _gpu_compute_type()
+            model = WhisperModel(gpu_name, device="cuda", compute_type=compute)
+            list(model.transcribe(np.zeros(SAMPLE_RATE, dtype=np.float32), beam_size=1, language="en")[0])
+            print(f"[stt] {gpu_name} on the GPU ({compute})")
+            return model
+        except Exception as e:
+            print(f"[stt] GPU speech model didn't load ({e}); using the CPU")
+    return WhisperModel(name if name in CPU_MODELS else "base.en", device="cpu", compute_type="int8",
+                        cpu_threads=min(8, os.cpu_count() or 4))
+
+
 def _get_model() -> WhisperModel:
     global _model
     with _model_lock:
         if _model is None:
-            _model = WhisperModel("base.en", device="cpu", compute_type="int8",
-                                  cpu_threads=min(8, os.cpu_count() or 4))
+            _model = _load_model()
         return _model
 
 
@@ -38,7 +91,7 @@ def speech_threshold() -> float:
     return float(os.environ.get("JARVIS_SPEECH_THRESHOLD", "0.015"))
 
 
-def record_until_silence(
+def _record_until_silence(
     silence_threshold: float | None = None,
     max_silence_s: float | None = None,
     max_record_s: float = 20.0,
@@ -66,6 +119,13 @@ def record_until_silence(
     max_blocks = int(max_record_s * blocks_per_s)
     max_idle_blocks = int(no_speech_timeout_s * blocks_per_s)
     pre_roll: deque[np.ndarray] = deque(maxlen=PRE_ROLL_BLOCKS)
+    # At a pause of JARVIS_TURN_CHECK_S, Smart Turn (voice/turn.py) judges from the sound whether they've finished:
+    # finished ends the recording there, mid-thought stretches the pause to JARVIS_UNFINISHED_PAUSE_S.
+    use_turn = turn.enabled()
+    turn_check_blocks = max(1, int(float(os.environ.get("JARVIS_TURN_CHECK_S", "0.6")) * blocks_per_s))
+    unfinished_blocks = int(float(os.environ.get("JARVIS_UNFINISHED_PAUSE_S", "2.0")) * blocks_per_s)
+    limit = max_silence_blocks  # pause that ends the recording; longer once Smart Turn hears a mid-thought pause
+    ended_by = "pause"
 
     frames: list[np.ndarray] = list(already_heard or [])
     loud_run = 0
@@ -87,11 +147,21 @@ def record_until_silence(
 
         if frames:
             frames.append(block)
-            silence_blocks = 0 if loud else silence_blocks + 1
-            if silence_blocks > max_silence_blocks:
+            if loud:
+                silence_blocks, limit = 0, max_silence_blocks
+            else:
+                silence_blocks += 1
+            if silence_blocks > limit:
                 break
-            if early is not None and silence_blocks == early_blocks < max_silence_blocks:
+            if early is not None and silence_blocks == early_blocks < limit:
                 early(np.concatenate(frames))
+            if use_turn and silence_blocks == turn_check_blocks < limit:
+                verdict = turn.finished(np.concatenate(frames))
+                if verdict:
+                    ended_by = "smart turn"
+                    break
+                if verdict is False:
+                    limit = max(limit, unfinished_blocks)
             continue
 
         pre_roll.append(block)
@@ -102,10 +172,23 @@ def record_until_silence(
             break
 
     seconds = sum(len(f) for f in frames) / SAMPLE_RATE
-    print(f"[mic] recorded {seconds:.1f}s, loudest {loudest:.3f} (speech threshold {silence_threshold})")
+    print(f"[mic] recorded {seconds:.1f}s, loudest {loudest:.3f} (speech threshold {silence_threshold}), "
+          f"ended by {'time limit' if i >= max_blocks else ended_by}")
     if not frames:
         return np.zeros(0, dtype="float32")
     return np.concatenate(frames)
+
+
+listening = threading.Event()  # set while recording a request (the orb shows it)
+
+
+def record_until_silence(*args, **kwargs) -> np.ndarray:
+    """Record from the mic until the speaker stops talking (see _record_until_silence for the arguments)."""
+    listening.set()
+    try:
+        return _record_until_silence(*args, **kwargs)
+    finally:
+        listening.clear()
 
 
 def listen_during_task(done: threading.Event, paused: threading.Event) -> str | None:

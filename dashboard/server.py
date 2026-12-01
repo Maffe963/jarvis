@@ -13,8 +13,11 @@ delete it to make a new one) so the link keeps working; Telegram's /dashboard se
 import hashlib
 import http.cookies
 import json
+import mimetypes
 import os
+import re
 import secrets
+import subprocess
 import threading
 import time
 import urllib.parse
@@ -22,6 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from dashboard import insights
 from team import approvals, client, events
+from tools import made
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("JARVIS_DASHBOARD_PORT", "8765"))
@@ -329,6 +333,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(snapshot())
         elif path == "/events":
             self._stream()
+        elif path == "/made":
+            self._json({"items": made.recent()})
+        elif path in ("/made/file", "/made/text"):
+            self._made(path, urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("id", [""])[0])
         elif path == "/insights":
             tab = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("tab", [""])[0]
             try:
@@ -340,6 +348,59 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": f"{type(e).__name__}: {e}"}, 500)
         else:
             self._send(404, b"", "text/plain")
+
+    def _made(self, path: str, file_id: str) -> None:
+        """A file the team made (tools/made.py), for the dashboard's viewer. Only files on that list are served; a
+        video or audio file is sent in the ranges the browser asks for, so it can seek; a Word file comes as text."""
+        found = made.find(file_id)
+        if not found:
+            self._send(404, b"Not one of the team's files (or it's gone).", "text/plain")
+            return
+        if path == "/made/text":
+            try:
+                self._send(200, made.doc_text(found).encode("utf-8"), "text/plain; charset=utf-8")
+            except Exception as e:
+                self._send(500, f"Couldn't read it: {e}".encode(), "text/plain")
+            return
+        kind = mimetypes.guess_type(found)[0] or "application/octet-stream"
+        if kind.startswith("text/") or kind in ("application/json",):
+            kind = kind.split(";")[0] + "; charset=utf-8"
+        size = os.path.getsize(found)
+        start, end = 0, size - 1
+        wanted = re.match(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
+        if wanted and (wanted.group(1) or wanted.group(2)):
+            if wanted.group(1):
+                start, end = int(wanted.group(1)), min(size - 1, int(wanted.group(2) or size - 1))
+            else:  # the last N bytes
+                start = max(0, size - int(wanted.group(2)))
+            if start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.end_headers()
+                return
+        self.send_response(206 if wanted and (wanted.group(1) or wanted.group(2)) else 200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        if self.headers.get("Range"):
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if kind.startswith("text/html"):  # a page the team wrote runs in a sandbox, never as the dashboard
+            self.send_header("Content-Security-Policy", "sandbox")
+        self.end_headers()
+        try:
+            with open(found, "rb") as f:
+                f.seek(start)
+                left = end - start + 1
+                while left > 0:
+                    chunk = f.read(min(1 << 20, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the viewer was closed, or the browser asked for another range
 
     def _stream(self) -> None:
         """Server-sent events: the page gets each new event the moment it happens."""
@@ -450,6 +511,16 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True})
         elif path == "/approve":
             self._json({"ok": client.answer_approval(body.get("approval", ""), bool(body.get("yes")))})
+        elif path == "/made/open":  # on this PC: open a made file in its own app, or show it in its folder
+            found = made.find(str(body.get("id", "")))
+            if not found:
+                self._json({"error": "not found"}, 404)
+            elif body.get("how") == "folder":
+                subprocess.Popen(["explorer", "/select,", found])
+                self._json({"ok": True})
+            else:
+                os.startfile(found)
+                self._json({"ok": True})
         else:
             self._json({"error": "unknown"}, 404)
 
