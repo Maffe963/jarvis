@@ -50,6 +50,16 @@ complete, call finish with your final result: complete and well organised, plain
 finish you stop, so make sure the result stands on its own. If you're waiting on a teammate, just end your turn;
 their message will come to you. If your part was to hand something to a teammate and you've done that (and
 nobody needs more from you), call finish with a short note of what you handed over."""
+LINKS = """
+
+Links: whenever you mention something you found online (a flight, a place to stay, a job, a product, an article),
+give its direct link as a full https:// address on its own line, so the user can open it from their phone. Only use
+addresses you actually saw in search results or pages, never made-up ones. For flights, when you didn't find a
+page for that exact flight, give a search link for it that they can open: Google Flights
+https://www.google.com/travel/flights?q=Flights%20from%20BOS%20to%20LAX%20on%202026-12-20%20through%202026-12-27 or
+Kayak https://www.kayak.com/flights/BOS-LAX/2026-12-20/2026-12-27 (airport codes and dates changed to theirs; for one
+way leave out the return date). When the user asks you for something (links, details, a change), answer them with it
+directly in your reply."""
 RESUMED = ("(The team service restarted while you were working, so your last step may not have finished. "
            "Carry on from where you left off.)")
 CUT_OFF = ("\n\n(Your last attempt at this was cut off part-way, so some steps may already be done. Check before "
@@ -65,7 +75,7 @@ QUIET = "[quiet]"  # a standing agent's whole reply when a job found nothing wor
 CHANGING_TOOLS = ("write_file", "run_project_command", "write_code", "edit_code", "delete_code", "commit", "push")
 KINDS = ("agent", "coder")  # what Jarvis can start; the Reviewer starts by itself, standing agents from their file
 TEMPORARY = ("agent", "coder", "reviewer")  # agents that finish (not standing ones)
-EVERY_AGENT = {"watch_video"}  # read-only tools every agent gets, whatever its definition lists
+EVERY_AGENT = {"watch_video", "read_web_page"}  # read-only tools every agent gets, whatever its definition lists
 STANDING_HISTORY = 40  # turns a standing agent keeps; older ones live on in its notebook and the message log
 SCHEDULED_REPLAY = 4  # turns replayed for a scheduled job (its notebook carries the rest), instead of the usual 12
 STANDING_PROMPT = """You are {name}, one of the user's standing specialists on a team led by Jarvis, the user's
@@ -360,7 +370,7 @@ class Agent:
         from tools import background
 
         team = ", ".join(f"{a.name} ({a.role})" for a in active() if a is not self) or "none yet"
-        prompt = PROMPT.format(name=self.name, role=self.role, team=team)
+        prompt = PROMPT.format(name=self.name, role=self.role, team=team) + LINKS
         allowed = REVIEWER_TOOLS if self.kind == "reviewer" else background.ALLOWED
         if self.parent:  # never more than its specialist may use
             allowed = set(standing.definition(self.parent).get("tools", [])) & background.ALLOWED | EVERY_AGENT
@@ -390,11 +400,12 @@ class Agent:
                 except brain.TaskInterrupted:
                     break
                 self.history.append({"role": "assistant", "content": reply})
+                asked = message.startswith("Message from the user")  # an answer for you, not a progress note
                 last_reply, message = reply, None
                 if reply.strip():
                     logged = messages.add(self.name, self.id, "Jarvis", "jarvis", reply, kind="update")
-                    events.emit("message", sender=self.id, to="jarvis", text=_short(reply, 400), kind="update",
-                                msg=logged["id"])
+                    events.emit("message", sender=self.id, to="jarvis", text=reply.strip()[:3500], kind="update",
+                                msg=logged["id"], asked=asked)
                 if self.cancelled.is_set():
                     break
                 self.set_status("waiting" if self.status != "needs you" else "needs you", "waiting for a message")
@@ -439,7 +450,7 @@ def _standing_turn(agent: "Agent", message: str) -> str:
     team = ", ".join(f"{a.name} ({a.role})" for a in active() if a is not agent) or "none"
     prompt = STANDING_PROMPT.format(name=agent.name, role=agent.role, task=spec.get("instructions", agent.task),
                                     notebook=standing.notebook_for_prompt(agent.name),
-                                    team=team, today=time.strftime("%A, %B %d, %Y"))
+                                    team=team, today=time.strftime("%A, %B %d, %Y")) + LINKS
     allowed = set(spec.get("tools", [])) & background.ALLOWED | EVERY_AGENT  # never more than task agents get
     agent.history.append({"role": "user", "content": message})
     del agent.history[:-STANDING_HISTORY]

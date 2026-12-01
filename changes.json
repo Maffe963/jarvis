@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-12-01",
+      "title": "Agents send you links",
+      "detail": "Agents now give a direct link for everything they find (flights get a Google Flights or Kayak search link when there's no exact page), can open and read web pages to check prices and details, and when you ask an agent something its full answer comes to your Telegram chat instead of a cut-off line on the dashboard. Links in the dashboard are clickable."
+    },
+    {
+      "date": "2026-12-01",
       "title": "Dashboard opens when you start Jarvis",
       "detail": "Starting Jarvis opens the dashboard in your browser. Restarts, updates and starting him from Telegram don't, so you don't get extra tabs. JARVIS_OPEN_DASHBOARD=off turns it off."
     },

@@ -78,7 +78,8 @@ Settings > Advanced).
 Ask Jarvis to put agents on a bigger job ("get a researcher and a writer on a report about home batteries").
 Each agent is its own Claude conversation with a role; they message each other, ask you when they need a
 decision, and finish with a report. Say "open the dashboard" to watch them live. It also opens on its own when
-you start Jarvis, but not after restarts or updates (`JARVIS_OPEN_DASHBOARD=off` stops that).
+you start Jarvis, but not after restarts or updates (`JARVIS_OPEN_DASHBOARD=off` stops that). Agents give a direct
+link for everything they find online and can read web pages (read only: they never sign in, fill in forms or book).
 
 The team runs in its own process (`team_service.py`), which Jarvis starts when it isn't running and which
 keeps going after Jarvis turns off, so agents carry on working and talking to each other. Agents, their
