@@ -544,6 +544,12 @@ def travel_and_safety() -> None:
     check("agents are told how to lay out messages", "one item per" in agents.STYLE)
     with open(os.path.join(ROOT, "agents", "turk.json"), encoding="utf-8") as f:
         check("Turk has its tidy travel layout", "BEST PICK" in json.load(f)["Turk"]["instructions"])
+    from team import telegram_team
+
+    shaped = telegram_team._as_html("✈️ BOS → LAX\n\n1️⃣ Delta · 7:05a\n💵 $289 & up\n\n⭐ Pick: #1")
+    check("each numbered flight is its own block on Telegram", shaped is not None and
+          "<blockquote>1️⃣ Delta · 7:05a\n💵 $289 &amp; up</blockquote>" in shaped)
+    check("a message without numbered items stays plain text", telegram_team._as_html("just text") is None)
 
 if __name__ == "__main__":
     os.environ.pop("JARVIS_QUIET_HOURS", None)

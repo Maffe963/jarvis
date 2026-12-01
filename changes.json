@@ -4,7 +4,7 @@
     {
       "date": "2026-12-01",
       "title": "Tidier agent messages",
-      "detail": "Every agent now writes for your phone: the answer first, short sections with an emoji heading, one item per line and blank lines between them, about 15 lines, no narration or long caveats. Turk uses the clean flight layout for every travel answer, not just flight searches. The dashboard feed keeps the line breaks instead of running everything into one paragraph."
+      "detail": "Every agent now writes for your phone: the answer first, short sections with an emoji heading, one item per line and blank lines between them, about 15 lines, no narration or long caveats. Turk uses the clean flight layout for every travel answer, not just flight searches. The dashboard feed keeps the line breaks instead of running everything into one paragraph. Each numbered item (a flight, a listing) shows as its own box, on Telegram and in the dashboard."
     },
     {
       "date": "2026-12-01",
