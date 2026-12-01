@@ -110,21 +110,20 @@ def run(run_voice) -> None:
 
     from voice import mic
 
-    def toggle_mute(icon, item):
-        if mic.muted.is_set():
-            mic.muted.clear()
-        else:
-            mic.muted.set()
+    def redraw():
         icon.icon = _icon_image(mic.muted.is_set())
-        icon.title = "Jarvis (muted)" if mic.muted.is_set() else "Jarvis"
+        icon.title = "Jarvis (voice off)" if mic.muted.is_set() else "Jarvis"
 
-    icon = pystray.Icon("jarvis", _icon_image(False), "Jarvis", pystray.Menu(
-        pystray.MenuItem("Mute microphone", toggle_mute, checked=lambda item: mic.muted.is_set()),
+    icon = pystray.Icon("jarvis", _icon_image(mic.muted.is_set()),
+                        "Jarvis (voice off)" if mic.muted.is_set() else "Jarvis", pystray.Menu(
+        pystray.MenuItem("Voice activation", lambda icon, item: mic.set_listening(mic.muted.is_set()),
+                         checked=lambda item: not mic.muted.is_set()),
         pystray.MenuItem("Open dashboard", lambda icon, item: _open_dashboard()),
         pystray.MenuItem("Open log", lambda icon, item: os.startfile(LOG_FILE)),
         pystray.MenuItem("Turn Jarvis off", lambda icon, item: turn_off()),
     ))
     _icon = icon
+    mic.on_change.append(redraw)  # also when it's switched from Telegram or the dashboard
     icon.run_detached()
     try:
         run_voice()

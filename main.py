@@ -447,7 +447,9 @@ def run_voice() -> None:
     elif speaker.available():
         print("Tip: run enroll_voice.py once so Jarvis only answers your voice.")
     print(f"Jarvis online (voice mode), listening on: {microphone}")
-    print("Say 'hey Jarvis'. Ctrl+C to quit.\n")
+    from voice import mic
+    print("Say 'hey Jarvis'. Ctrl+C to quit.\n" if mic.listening() else
+          "Voice activation is off (tray icon, /voice on in Telegram, or the dashboard turns it on). Ctrl+C to quit.\n")
     speak("Jarvis online.")
     reminders.start()
     caveman.start()  # sends the Caveman test's results when it ends
@@ -568,6 +570,8 @@ def run_voice() -> None:
 
 
 if __name__ == "__main__":
+    if os.environ.get("JARVIS_VOICE", "on").strip().lower() in ("off", "no", "0", "false") and "--remote" not in sys.argv:
+        sys.argv.append("--remote")  # never use the microphone: phone, dashboard and text only
     if "--text" in sys.argv:
         run_text()
     elif "--tray" in sys.argv:
