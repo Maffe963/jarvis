@@ -32,3 +32,4 @@ memory/upkeep.json*
 memory/dashboard_sessions.json*
 .claude/worktrees/
 memory/health.json*
+memory/mic.json
