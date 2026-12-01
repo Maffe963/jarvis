@@ -253,6 +253,21 @@ After each recording Jarvis prints a line like `[mic] recorded 2.3s, loudest 0.0
 - `JARVIS_CAVEMAN`: a test of [Caveman](https://github.com/JuliusBrussee/caveman) (terse replies to save tokens). `test` (default): for `JARVIS_CAVEMAN_DAYS` days (default 3) each Claude session randomly has it on or off, the dashboard's Usage tab compares them, and the results go to your phone when it ends. `on` keeps it on; `off` skips it.
 - `ELEVENLABS_API_KEY` / `ELEVENLABS_VOICE_ID`: a more natural voice.
 
+## Finding flights
+
+Ask Jarvis for flights ("cheapest way to London in August, 7 nights", or with no dates for the cheapest time to go)
+and Turk, the travel specialist, checks every day of the range in one step (team/flights.py), without Claude reading
+each date: Google Flights' price calendar for the lowest fare per day, then live offers straight from the airlines
+through [Duffel](https://duffel.com) for the cheapest days and any the calendar missed. Nonstop flights win, then the
+fewest connections, and connections need enough time: at least an hour, two when landing in the US from abroad or
+changing terminals; layovers over six hours or overnight are flagged. Then Turk prices the points options and replies
+with a short list and a pick. Home is New York (NYC) unless you say otherwise.
+
+For live prices, make a free Duffel account and a live access token (app.duffel.com > Developers > Access tokens)
+and put it in `.env` as `DUFFEL_ACCESS_TOKEN`. Jarvis only ever searches with it: the code has no way to book or pay.
+Without it, Turk uses the calendar alone. The calendar isn't an official Google feature, so if it stops working the
+live search covers every day instead.
+
 ## Watching videos
 
 Jarvis and every agent can watch a video: a YouTube, TikTok, Instagram, X or other link, or a file on the PC
