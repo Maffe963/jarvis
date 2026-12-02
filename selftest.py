@@ -542,6 +542,7 @@ def travel_and_safety() -> None:
     from team import agents
 
     check("agents are told how to lay out messages", "one item per" in agents.STYLE)
+    check("agents are told how to lay out lists of options", "⭐ Pick" in agents.STYLE)
     with open(os.path.join(ROOT, "agents", "turk.json"), encoding="utf-8") as f:
         check("Turk has its tidy travel layout", "BEST PICK" in json.load(f)["Turk"]["instructions"])
     from team import telegram_team
