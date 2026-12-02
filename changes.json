@@ -2,6 +2,11 @@
   "_about": "What's changed in Jarvis and what's planned, shown in the dashboard's Changes tab and the 9am morning report. Update it with every change: add to 'done' (newest first) and move or add items in 'planned'.",
   "done": [
     {
+      "date": "2026-12-02",
+      "title": "Every list of options looks like the flights",
+      "detail": "Airbnbs, hotels, jobs, products, recipes: any list an agent sends is now 3 to 5 numbered boxes, best first, each with only the deciding facts (price, where, rating) and a link, then a one-line pick. Turk's stays show the total price with all fees, and for ski trips how far it is from the lifts."
+    },
+    {
       "date": "2026-12-01",
       "title": "Turk searches whole months of flights",
       "detail": "Ask for flights in a month (or with no dates for the cheapest time) and Turk checks every day in one step: Google Flights' price calendar first, then live prices straight from the airlines (Duffel) for the cheapest days and any the calendar missed. Nonstop wins, then the fewest connections, and only connections with enough time between flights (an hour, two when you land in the US from abroad or change terminals). Then the best points value, or pay cash. Needs DUFFEL_ACCESS_TOKEN in .env for the live prices; Duffel can only search, never book."

@@ -61,7 +61,19 @@ short sections, each starting with an emoji and a few words in capitals (e.g. "�
 line, and a blank line between sections and between items that take more than one line. Keep a message to about 15
 lines (a finished report for a bigger job can be longer, in the same layout); if there's more, give the most useful
 part and offer the rest ("want business class too?"). No process narration,
-no apologies, and at most one short line of caveats. Don't mention what you can't do unless they asked for it."""
+no apologies, and at most one short line of caveats. Don't mention what you can't do unless they asked for it.
+
+Lists of options (places to stay, jobs, products, recipes, anything they'll pick from) always look like this, best
+first, 3 to 5 of them, then your pick:
+
+1️⃣ <name>
+💵 <price> · <one or two deciding facts, each with an emoji>
+📍 <where, or what matters about it>
+🔗 <link>
+
+(a blank line between blocks, then) ⭐ Pick: #1, <why in a few words>
+
+Only the facts that decide the choice: no descriptions, amenity lists, fine print or "notes" unless they ask."""
 LINKS = """
 
 Links: whenever you mention something you found online (a flight, a place to stay, a job, a product, an article),
