@@ -32,12 +32,23 @@
         break;
       case "message": {
         const from = String(e.sender || ""), to = String(e.to || "");
-        if (agents[from] && USER_IDS.includes(to)) add(from, { from: "agent", text: e.text, time, ask: to === "user" });
+        if (agents[from] && USER_IDS.includes(to)) {
+          add(from, { from: "agent", text: e.text, time, ask: to === "user" });
+          // what's for you (an answer, a specialist's report, a question) also lands in Jarvis's chat, so it's all in
+          // one place; a task agent's step-by-step updates stay in its own chat
+          if (to === "user" || e.kind !== "update" || e.asked || agents[from].info.kind === "standing")
+            add("jarvis", { from: "agent", agent: from, text: e.text, time, ask: to === "user" });
+        }
         else if (USER_IDS.includes(from) && agents[to]) add(to, { from: "you", text: e.text, time, via: e.via });
         else if (agents[from] && agents[to]) add(from, { from: "note", text: `→ ${agents[to].info.name}: ${e.text}`, time });
         break;
       }
-      case "result": if (agents[e.agent]) add(e.agent, { from: "agent", text: e.text, time, result: true }); break;
+      case "result":
+        if (agents[e.agent]) {
+          add(e.agent, { from: "agent", text: e.text, time, result: true });
+          add("jarvis", { from: "agent", agent: e.agent, text: e.text, time, result: true });
+        }
+        break;
       case "status":
         if (agents[e.agent] && ["failed", "needs you"].includes(e.status))
           add(e.agent, { from: "note", text: `${T.statusWord ? T.statusWord(e.status) : e.status}${e.note ? ": " + e.note : ""}`, time });
@@ -96,8 +107,10 @@
     if (i.image) extra += `<a href="${shotUrl(i.image)}" target="_blank" rel="noopener"><img class="shot" loading="lazy" alt="Screenshot" src="${shotUrl(i.image)}"></a>`;
     if (i.file) extra += `<a class="sent-file" href="${fileUrl(i.file)}">⬇ Download ${esc(i.label || "file")}</a>`;
     const via = i.via ? ` · ${esc(VIA[i.via] || i.via)}` : "";
-    return `<div class="c-msg ${mine ? "c-mine" : ""}${i.ask ? " c-ask" : ""}${i.result ? " c-result" : ""}">` +
-           `<div class="c-meta">${i.ask ? "❓ " : i.result ? "✅ " : ""}${t}${via}</div><div class="c-text">${feedHtml(i.text)}</div>${extra}</div>`;
+    const who = i.agent && current !== i.agent   // an agent's message shown in Jarvis's chat: whose it is, a tap opens its chat
+      ? `<a href="#" class="c-who" data-open="${esc(i.agent)}">🤖 ${esc(agents[i.agent]?.info.name || "Agent")}${i.result ? " finished" : i.ask ? " asks" : ""}</a> · ` : "";
+    return `<div class="c-msg ${mine ? "c-mine" : ""}${i.ask ? " c-ask" : ""}${i.result ? " c-result" : ""}${who ? " c-agent" : ""}">` +
+           `<div class="c-meta">${who}${!who && i.ask ? "❓ " : !who && i.result ? "✅ " : ""}${t}${via}</div><div class="c-text">${feedHtml(i.text)}</div>${extra}</div>`;
   }
   function drawList() {
     const ids = ["jarvis", ...Object.keys(threads).filter(id => id !== "jarvis" && agents[id])
@@ -252,6 +265,8 @@
   list.addEventListener("click", ev => { const b = ev.target.closest("[data-thread]"); if (b) open(b.dataset.thread); });
   log.addEventListener("click", ev => {
     if (ev.target.closest("[data-close-search]")) { ev.preventDefault(); searching = null; draw(); return; }
+    const who = ev.target.closest("[data-open]");
+    if (who) { ev.preventDefault(); open(who.dataset.open); return; }
     const yes = ev.target.closest("[data-yes]"), no = ev.target.closest("[data-no]");
     if (yes || no) {
       const id = (yes || no).dataset.yes || (yes || no).dataset.no;
