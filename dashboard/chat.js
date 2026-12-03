@@ -16,14 +16,21 @@
 
   const shotUrl = n => `/shot?name=${encodeURIComponent(n)}&token=${encodeURIComponent(TOKEN)}`;
   const fileUrl = n => `/sent?name=${encodeURIComponent(n)}&token=${encodeURIComponent(TOKEN)}`;
-  const nameOfThread = id => id === "jarvis" ? (T.words?.jarvis || "J.A.R.V.I.S.") : (agents[id]?.info.name || "Agent");
+  const nameOfThread = id => id === "jarvis" ? (T.words?.jarvis || "J.A.R.V.I.S.") : (agents[id]?.info.name || names[id] || "Agent");
   const chatOpen = () => aside.classList.contains("chat");
   const add = (id, item) => { (threads[id] = threads[id] || []).push(item); return item; };
   const unread = id => (threads[id] || []).filter(i => i.from !== "you" && i.time > (lastSeen[id] || 0)).length;
 
   // ---------- events into threads ----------
+  const taken = new Set();   // event ids already in a thread (the saved history and the live feed overlap)
+  const known = id => agents[id] || names[id];
+  const names = {};          // agent id -> name, for agents no longer on the team
   function take(e, live) {
+    if (e.id !== undefined) { if (taken.has(String(e.id))) return; taken.add(String(e.id)); }
     const time = e.time || Date.now() / 1000;
+    const who = String(e.agent || e.sender || "");
+    if (e.agent_name && who) names[who] = e.agent_name;
+    if (e.type === "agent" && e.name) names[e.agent] = e.name;
     switch (e.type) {
       case "agent": threads[e.agent] = threads[e.agent] || []; break;
       case "jarvis":
@@ -32,19 +39,19 @@
         break;
       case "message": {
         const from = String(e.sender || ""), to = String(e.to || "");
-        if (agents[from] && USER_IDS.includes(to)) {
+        if (known(from) && USER_IDS.includes(to)) {
           add(from, { from: "agent", text: e.text, time, ask: to === "user" });
           // what's for you (an answer, a specialist's report, a question) also lands in Jarvis's chat, so it's all in
           // one place; a task agent's step-by-step updates stay in its own chat
-          if (to === "user" || e.kind !== "update" || e.asked || agents[from].info.kind === "standing")
+          if (to === "user" || e.kind !== "update" || e.asked || agents[from]?.info.kind === "standing" || !agents[from])
             add("jarvis", { from: "agent", agent: from, text: e.text, time, ask: to === "user" });
         }
-        else if (USER_IDS.includes(from) && agents[to]) add(to, { from: "you", text: e.text, time, via: e.via });
+        else if (USER_IDS.includes(from) && known(to)) add(to, { from: "you", text: e.text, time, via: e.via });
         else if (agents[from] && agents[to]) add(from, { from: "note", text: `→ ${agents[to].info.name}: ${e.text}`, time });
         break;
       }
       case "result":
-        if (agents[e.agent]) {
+        if (known(e.agent)) {
           add(e.agent, { from: "agent", text: e.text, time, result: true });
           add("jarvis", { from: "agent", agent: e.agent, text: e.text, time, result: true });
         }
@@ -55,7 +62,9 @@
         break;
       case "approval":
         approvals[e.approval] = add(e.agent && agents[e.agent] ? e.agent : "jarvis",
-          { from: "approval", text: e.question, who: e.who, why: e.why, time, approval: e.approval });
+          { from: "approval", text: e.question, who: e.who, why: e.why, time, approval: e.approval,
+            // from the saved history and long unanswered: it has timed out by now
+            answer: !live && Date.now() / 1000 - time > 3 * 3600 ? "⌛ No answer (timed out)" : undefined });
         break;
       case "approval_done":
         if (approvals[e.approval]) approvals[e.approval].answer = e.approved ? "✅ Yes" : "❌ No";
@@ -108,7 +117,7 @@
     if (i.file) extra += `<a class="sent-file" href="${fileUrl(i.file)}">⬇ Download ${esc(i.label || "file")}</a>`;
     const via = i.via ? ` · ${esc(VIA[i.via] || i.via)}` : "";
     const who = i.agent && current !== i.agent   // an agent's message shown in Jarvis's chat: whose it is, a tap opens its chat
-      ? `<a href="#" class="c-who" data-open="${esc(i.agent)}">🤖 ${esc(agents[i.agent]?.info.name || "Agent")}${i.result ? " finished" : i.ask ? " asks" : ""}</a> · ` : "";
+      ? `<a href="#" class="c-who" data-open="${esc(i.agent)}">🤖 ${esc(agents[i.agent]?.info.name || names[i.agent] || "Agent")}${i.result ? " finished" : i.ask ? " asks" : ""}</a> · ` : "";
     return `<div class="c-msg ${mine ? "c-mine" : ""}${i.ask ? " c-ask" : ""}${i.result ? " c-result" : ""}${who ? " c-agent" : ""}">` +
            `<div class="c-meta">${who}${!who && i.ask ? "❓ " : !who && i.result ? "✅ " : ""}${t}${via}</div><div class="c-text">${feedHtml(i.text)}</div>${extra}</div>`;
   }
@@ -289,6 +298,9 @@
   window.jarvisChatTarget = () => (chatOpen() && current !== "jarvis" && agents[current]) ? current : null;
   window.jarvisChatSent = (id) => { if (id === "jarvis") { typing = true; draw(); } };
   window.jarvisOpenChat = open;
+  const history = () => { for (const e of window.jarvisChatHistory || []) take(e, false); draw(); bar(); };
+  history();
+  window.addEventListener("jarvis-history", history);
   for (const e of window.jarvisLog || []) take(e, false);
   window.addEventListener("jarvis-event", ev => take(ev.detail, true));
   window.addEventListener("jarvis-view", () => setTimeout(() => { draw(); bar(); hint(); }));

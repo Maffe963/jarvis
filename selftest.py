@@ -637,6 +637,18 @@ def dashboard_screenshots() -> None:
             server.ENV_FILE = real_env
             os.environ.pop("DUFFEL_ACCESS_TOKEN", None)
         check("the dashboard has an app icon", server._icon(192)[:4] == b"\x89PNG")
+        check("the chat keeps conversations but not agents' steps",
+              server._for_chat({"type": "jarvis", "text": "hi"}) and server._for_chat({"type": "message", "sender": "a1", "to": "jarvis"})
+              and not server._for_chat({"type": "activity", "agent": "a1"})
+              and not server._for_chat({"type": "message", "sender": "a1", "to": "a2"}))
+        real_chat, server.CHAT_FILE = server.CHAT_FILE, os.path.join(TMP, "chat.jsonl")
+        try:
+            with open(server.CHAT_FILE, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"id": 1, "type": "jarvis", "text": "kept"}) + "\n" + '{"id": 2, "type": "jar')  # cut off
+            check("the saved chat comes back after a restart, even with a cut-off line",
+                  [e["text"] for e in server.chat_history()] == ["kept"])
+        finally:
+            server.CHAT_FILE = real_chat
         check("the dashboard serves the chat panel", "/chat.js" in server.STATIC
               and os.path.exists(os.path.join(ROOT, "dashboard", "chat.js")))
         check("the dashboard knows Telegram's commands", "/screenshot" in server._slash("/help")
