@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-12-03",
+      "title": "Turk finds the flight back too",
+      "detail": "For a round trip, Turk now finds the actual flights both ways on one round-trip ticket: like you would on Google Flights, he opens the round-trip search, clicks the best outbound flights, and reads the return flights each one offers, with the round-trip price for that pair. Every option shows a 🛫 and a 🛬 line with times, stops and length. Test it on the PC: .venv\\\\Scripts\\\\python.exe -m team.flights trip NYC LON 2027-08-02 2027-08-09"
+    },
+    {
+      "date": "2026-12-03",
       "title": "Google Flights calendar: says why when it can't load",
       "detail": "When Turk can't read Google Flights' price calendar he now says why, and a picture of what the page showed is saved to memory/flights_calendar.png. The calendar reader also looks like normal Chrome, gets past Google's cookie page, and finds the date box and prices more ways. Test it on the PC: .venv\\\\Scripts\\\\python.exe -m team.flights"
     },

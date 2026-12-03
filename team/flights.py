@@ -26,6 +26,7 @@ DUFFEL_URL = "https://api.duffel.com/air/offer_requests?return_offers=true&suppl
 DUFFEL_VERSION = "v2"
 PARALLEL = 6          # Duffel searches at once
 LIVE_DAYS = 8         # cheapest calendar days checked live
+LEG_DAYS = 2          # without Duffel: the cheapest days whose actual flights (out and back) are read from Google
 MAX_DAYS = 62         # most days one scan covers
 CALENDAR_TIMEOUT_S = 90
 
@@ -144,6 +145,231 @@ def calendar_prices(origin: str, destination: str, start: date, end: date, night
     if last_problem:
         print(f"[flights] calendar: {last_problem}")
     return prices
+
+
+# ---------- the flights on one day (Google Flights' results, one way) ----------
+# Google lists a round trip's return flights only after an outbound one is picked, which a page reader can't do. So
+# each direction is searched on its own, one way: the flights there on the outbound day, and back on the return day.
+
+LABEL = re.compile(r"Leaves .+? at \d")
+
+
+def _day_url(origin: str, destination: str, day: date) -> str:
+    return "https://www.google.com/travel/flights?" + urllib.parse.urlencode(
+        {"q": f"Flights from {origin} to {destination} on {day.isoformat()} one way", "curr": "USD", "hl": "en"})
+
+
+def _minutes_of(text: str) -> int:
+    h = re.search(r"(\d+)\s*hr", text or "")
+    m = re.search(r"(\d+)\s*min", text or "")
+    return (int(h.group(1)) * 60 if h else 0) + (int(m.group(1)) if m else 0)
+
+
+def parse_flight(label: str) -> dict | None:
+    """One flight from Google Flights' description of it (the result's aria-label), or None."""
+    price = re.search(r"From ([\d,]+) US dollars", label)
+    leaves = re.search(r"Leaves (.+?) at (\d{1,2}:\d{2}\s?[AP]M) on \w+, (\w+ \d+)", label)
+    arrives = re.search(r"arrives at (.+?) at (\d{1,2}:\d{2}\s?[AP]M) on \w+, (\w+ \d+)", label)
+    if not (price and leaves and arrives):
+        return None
+    stops = re.search(r"(Nonstop|(\d+) stops?) flight", label)
+    airline = re.search(r"flight with ([^.]+?)\.", label)
+    duration = re.search(r"Total duration ([^.]+?)\.", label)
+    layovers = re.findall(r"is an? ((?:\d+ hr)?\s?(?:\d+ min)?) (overnight )?layover at ([^.]+?)\.", label)
+    short = lambda name: re.sub(r" (International )?Airport.*$", "", name).strip()
+    clock = lambda t: t.replace(" ", "").lower().replace("am", "a").replace("pm", "p")
+    flight = {"price": int(price.group(1).replace(",", "")), "airline": airline.group(1) if airline else "?",
+              "stops": 0 if not stops or stops.group(1) == "Nonstop" else int(stops.group(2) or 1),
+              "from": short(leaves.group(1)), "to": short(arrives.group(1)),
+              "depart": clock(leaves.group(2)), "arrive": clock(arrives.group(2)),
+              "next_day": leaves.group(3) != arrives.group(3), "duration": duration.group(1) if duration else "",
+              "via": ", ".join(short(place) for _, _, place in layovers), "notes": []}
+    for wait, overnight, place in layovers:
+        if _minutes_of(wait) and _minutes_of(wait) < MIN_LAYOVER:
+            return None  # too tight to make
+        if overnight:
+            flight["notes"].append(f"⚠️ overnight in {short(place)}")
+        elif _minutes_of(wait) > LONG_LAYOVER:
+            flight["notes"].append(f"⚠️ long layover in {short(place)}")
+    return flight
+
+
+def day_flights(origin: str, destination: str, day: date, keep: int = 5) -> tuple[list[dict], str]:
+    """(flights from origin to destination on day, fewest stops then cheapest, one-way prices; problem or "")."""
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        return [], "Playwright isn't installed"
+    labels, problem = [], ""
+    try:
+        with _calendar_lock, sync_playwright() as p:
+            try:
+                browser = p.chromium.launch(channel="chrome", headless=True)
+            except Exception:
+                browser = p.chromium.launch(headless=True)
+            try:
+                agent = (f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                         f"Chrome/{browser.version.split('.')[0]}.0.0.0 Safari/537.36")
+                page = browser.new_context(accept_downloads=False, service_workers="block", locale="en-US",
+                                           user_agent=agent, viewport={"width": 1400, "height": 1000}).new_page()
+                page.goto(_day_url(origin, destination, day), wait_until="domcontentloaded", timeout=30000)
+                for consent in ("Accept all", "I agree"):
+                    button = page.get_by_role("button", name=consent)
+                    if button.count():
+                        button.first.click()
+                        break
+                try:
+                    page.wait_for_function("() => [...document.querySelectorAll('[aria-label]')].some("
+                                           "e => /Leaves .+ at \\d/.test(e.getAttribute('aria-label')))", timeout=25000)
+                except Exception:
+                    pass
+                labels = page.eval_on_selector_all("[aria-label]", "els => els.map(e => e.getAttribute('aria-label'))")
+                if not any(LABEL.search(label or "") for label in labels):
+                    problem = "no flights showed on the Google Flights page"
+                    os.makedirs(os.path.dirname(DEBUG_SHOT), exist_ok=True)
+                    page.screenshot(path=DEBUG_SHOT)
+            finally:
+                browser.close()
+    except Exception as e:
+        problem = str(e).splitlines()[0][:200]
+    seen, flights = set(), []
+    for label in labels:
+        f = parse_flight(label or "") if LABEL.search(label or "") else None
+        key = f and (f["airline"], f["depart"], f["arrive"])
+        if f and key not in seen:
+            seen.add(key)
+            flights.append(f)
+    flights.sort(key=lambda f: (f["stops"], f["price"]))
+    return flights[:keep], problem
+
+
+def _day_line(f: dict) -> str:
+    stops = "nonstop" if not f["stops"] else f"{f['stops']} stop{'s' if f['stops'] > 1 else ''}" + (
+        f" {f['via']}" if f["via"] else "")
+    notes = f" ({'; '.join(f['notes'])})" if f["notes"] else ""
+    return (f"  {f['airline']} {f['from']} {f['depart']} → {f['to']} {f['arrive']}{'+1' if f['next_day'] else ''}"
+            f" · {stops} · {f['duration']} · ${f['price']:,} one way{notes}")
+
+
+def legs_section(origin: str, destination: str, days: list[date], nights: int | None) -> list[str]:
+    """The actual flights, out and (for a round trip) back, on the given departure days."""
+    lines = []
+    for day in days:
+        legs = [(origin, destination, day, "OUT")]
+        if nights:
+            legs.append((destination, origin, day + timedelta(days=nights), "BACK"))
+        for frm, to, when, what in legs:
+            flights, problem = day_flights(frm, to, when)
+            lines.append(f"{what} {frm}→{to} {when.isoformat()}:" + ("" if flights else
+                                                                      f" none found ({problem or 'no flights'})"))
+            lines += [_day_line(f) for f in flights]
+    return lines
+
+
+def round_trip_options(origin: str, destination: str, depart: date, back: date, outbound_n: int = 3,
+                       return_n: int = 3) -> tuple[list[dict], str]:
+    """A round trip the way you'd pick one on Google Flights: open the round-trip search, click each of the best
+    outbound flights (fewest stops, then cheapest), and read the return flights it then offers, priced as the
+    round-trip total. [{"out": flight, "backs": [flights]}], and a problem ("" when fine)."""
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        return [], "Playwright isn't installed"
+    url = "https://www.google.com/travel/flights?" + urllib.parse.urlencode(
+        {"q": f"Flights from {origin} to {destination} on {depart.isoformat()} through {back.isoformat()}",
+         "curr": "USD", "hl": "en"})
+    labels_js = "() => [...document.querySelectorAll('[aria-label]')].map(e => e.getAttribute('aria-label'))"
+    options, problem = [], ""
+
+    def flights_in(labels: list[str], skip: set) -> list[tuple[dict, str]]:
+        found, seen = [], set()
+        for label in labels:
+            if not label or label in skip or not LABEL.search(label):
+                continue
+            f = parse_flight(label)
+            key = f and (f["airline"], f["depart"], f["arrive"])
+            if f and key not in seen:
+                seen.add(key)
+                found.append((f, label))
+        return sorted(found, key=lambda x: (x[0]["stops"], x[0]["price"]))
+
+    def wait_for_new(page, before: set) -> None:
+        page.wait_for_function(
+            "before => [...document.querySelectorAll('[aria-label]')].some(e => { const l = e.getAttribute('aria-label');"
+            " return l && /Leaves .+ at \\d/.test(l) && !before.includes(l); })", arg=list(before), timeout=25000)
+
+    try:
+        with _calendar_lock, sync_playwright() as p:
+            try:
+                browser = p.chromium.launch(channel="chrome", headless=True)
+            except Exception:
+                browser = p.chromium.launch(headless=True)
+            try:
+                agent = (f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                         f"Chrome/{browser.version.split('.')[0]}.0.0.0 Safari/537.36")
+                page = browser.new_context(accept_downloads=False, service_workers="block", locale="en-US",
+                                           user_agent=agent, viewport={"width": 1400, "height": 1000}).new_page()
+
+                def open_search() -> list[tuple[dict, str]]:
+                    page.goto(url, wait_until="domcontentloaded", timeout=30000)
+                    for consent in ("Accept all", "I agree"):
+                        button = page.get_by_role("button", name=consent)
+                        if button.count():
+                            button.first.click()
+                            break
+                    wait_for_new(page, set())
+                    page.wait_for_timeout(1500)  # the list keeps filling in for a moment
+                    return flights_in(page.evaluate(labels_js), set())
+
+                outbound = open_search()[:outbound_n]
+                if not outbound:
+                    raise RuntimeError("no outbound flights showed")
+                for i, (out, label) in enumerate(outbound):
+                    if i:  # back to the outbound list for the next one
+                        try:
+                            page.go_back(wait_until="domcontentloaded", timeout=20000)
+                            wait_for_new(page, set())
+                        except Exception:
+                            open_search()
+                    before = set(page.evaluate(labels_js))
+                    clicked = page.evaluate("l => { const e = [...document.querySelectorAll('[aria-label]')]"
+                                            ".find(x => x.getAttribute('aria-label') === l); if (e) e.click(); return !!e; }",
+                                            label)
+                    if not clicked:
+                        continue
+                    try:
+                        wait_for_new(page, before)
+                        page.wait_for_timeout(1500)
+                    except Exception:
+                        options.append({"out": out, "backs": []})
+                        continue
+                    backs = [f for f, _ in flights_in(page.evaluate(labels_js), before)][:return_n]
+                    options.append({"out": out, "backs": backs})
+                if not any(o["backs"] for o in options):
+                    problem = "clicked the outbound flights but no return flights showed"
+                    os.makedirs(os.path.dirname(DEBUG_SHOT), exist_ok=True)
+                    page.screenshot(path=DEBUG_SHOT)
+            finally:
+                browser.close()
+    except Exception as e:
+        problem = str(e).splitlines()[0][:200]
+    return options, problem
+
+
+def round_trip_section(origin: str, destination: str, days: list[date], nights: int) -> list[str]:
+    lines = []
+    for day in days:
+        back = day + timedelta(days=nights)
+        options, problem = round_trip_options(origin, destination, day, back)
+        lines.append(f"Round trip {origin}⇄{destination}, out {day.isoformat()}, back {back.isoformat()}"
+                     + ("" if options else f": none found ({problem or 'no flights'})"))
+        for n, o in enumerate(options, 1):
+            lines.append(f" Option {n} OUT:" + _day_line(o["out"]).replace(" one way", " (from)"))
+            if o["backs"]:
+                lines += [" BACK:" + _day_line(b).replace(" one way", " round trip total") for b in o["backs"]]
+            else:
+                lines.append(" BACK: return flights didn't load for this one")
+    return lines
 
 
 # ---------- Duffel ----------
@@ -322,6 +548,15 @@ def scan(origin: str, destination: str, start: date, end: date, nights: int | No
     if not duffel_token():
         lines.append("Live airline prices: not set up (DUFFEL_ACCESS_TOKEN in .env). Days missing from the calendar: "
                      + (", ".join(d.isoformat()[5:] for d in missing) or "none") + ".")
+        best = [date.fromisoformat(d) for d, _ in cheapest[:LEG_DAYS]] or days[:1]
+        if nights:
+            lines.append("Actual round trips on the cheapest dates (Google Flights' round-trip search: each of the best "
+                         "outbound flights clicked, and the return flights it then offers, priced as the round-trip "
+                         "total for that pair; fewest stops first):")
+            lines += round_trip_section(origin, destination, best, nights)
+        else:
+            lines.append("Actual flights on the cheapest dates (Google Flights, fewest stops first):")
+            lines += legs_section(origin, destination, best, None)
         return "\n".join(lines)
     try:
         live = duffel_days(origin, destination, sorted(set(live_days)), nights, cabin)
@@ -376,6 +611,14 @@ TOOL = ("scan_flights", "Prices for every day in a date range in one step (up to
 if __name__ == "__main__":  # a test on the PC: .venv\Scripts\python.exe -m team.flights NYC LON 2027-08-01 2027-08-31 7
     import sys
 
+    if sys.argv[1:2] == ["trip"]:  # a round trip: python -m team.flights trip NYC LON 2027-08-02 2027-08-09
+        out_day, back_day = date.fromisoformat(sys.argv[4]), date.fromisoformat(sys.argv[5])
+        print("\n".join(round_trip_section(sys.argv[2], sys.argv[3], [out_day], (back_day - out_day).days)))
+        sys.exit()
+    if sys.argv[1:2] == ["day"]:  # one day's flights: python -m team.flights day NYC LON 2027-08-02
+        found, why = day_flights(sys.argv[2], sys.argv[3], date.fromisoformat(sys.argv[4]))
+        print("\n".join(_day_line(f) for f in found) or f"No flights found ({why}). Page: {DEBUG_SHOT}")
+        sys.exit()
     a = sys.argv[1:] or ["NYC", "LON", (date.today() + timedelta(days=60)).isoformat(),
                          (date.today() + timedelta(days=74)).isoformat(), "7"]
     found = calendar_prices(a[0], a[1], date.fromisoformat(a[2]), date.fromisoformat(a[3]),
