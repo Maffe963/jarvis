@@ -322,13 +322,89 @@ def _setup_action(body: dict) -> dict:
     return {"error": "Unknown action."}
 
 
+CHAT_FILE = os.path.join(os.path.dirname(HERE), "memory", "dashboard_chat.jsonl")  # the Chat tab's history
+KEEP_CHAT = 2000   # messages kept (the file is trimmed back to this when it's twice as long)
+USER_IDS = ("user", "jarvis", "the user")
+_chat_lock = threading.Lock()
+_names: dict[str, str] = {}   # agent id -> name, so old messages still say whose they were
+_names_at = 0.0
+
+
+def _for_chat(e: dict) -> bool:
+    """Events the Chat tab shows (conversations, results, approvals), not agents' step-by-step work."""
+    kind = e.get("type")
+    if kind in ("jarvis", "result", "approval", "approval_done", "agent"):
+        return True
+    if kind == "message":
+        return str(e.get("sender", "")) in USER_IDS or str(e.get("to", "")) in USER_IDS
+    return kind == "status" and e.get("status") in ("failed", "needs you")
+
+
+def _agent_name(agent_id: str) -> str:
+    global _names_at
+    if agent_id and agent_id not in _names and time.time() - _names_at > 60:
+        _names_at = time.time()
+        for a in (client.state() or {}).get("agents", []):
+            _names[a["id"]] = a.get("name", "")
+    return _names.get(agent_id, "")
+
+
+def _keep_chat() -> None:
+    """Save every chat event to memory/dashboard_chat.jsonl, so the Chat tab survives a refresh and a restart."""
+    listener = events.subscribe()
+    while True:
+        e = listener.get()
+        if not _for_chat(e) or e.get("type") == "jarvis" and e.get("image") is None and not e.get("text"):
+            continue
+        e = dict(e)
+        if e.get("type") == "agent":
+            _names[str(e.get("agent", ""))] = e.get("name", "")
+        who = e.get("agent") or e.get("sender")
+        if who and str(who) not in USER_IDS:
+            e.setdefault("agent_name", _agent_name(str(who)))
+        try:
+            with _chat_lock:
+                os.makedirs(os.path.dirname(CHAT_FILE), exist_ok=True)
+                with open(CHAT_FILE, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(e, ensure_ascii=False) + "\n")
+                if os.path.getsize(CHAT_FILE) > 4_000_000 or e["id"] and isinstance(e["id"], int) and e["id"] % 200 == 0:
+                    _trim_chat()
+        except OSError as err:
+            print(f"[dashboard] couldn't save the chat: {err}")
+
+
+def _trim_chat() -> None:
+    with open(CHAT_FILE, "r", encoding="utf-8") as f:
+        lines = f.readlines()
+    if len(lines) > 2 * KEEP_CHAT:
+        with open(CHAT_FILE + ".tmp", "w", encoding="utf-8") as f:
+            f.writelines(lines[-KEEP_CHAT:])
+        os.replace(CHAT_FILE + ".tmp", CHAT_FILE)
+
+
+def chat_history() -> list[dict]:
+    """The saved chat, oldest first (the newest KEEP_CHAT)."""
+    try:
+        with _chat_lock, open(CHAT_FILE, "r", encoding="utf-8") as f:
+            lines = f.readlines()[-KEEP_CHAT:]
+    except FileNotFoundError:
+        return []
+    found = []
+    for line in lines:
+        try:
+            found.append(json.loads(line))
+        except ValueError:
+            pass  # a line cut off by a crash
+    return found
+
+
 def snapshot() -> dict:
     team = client.state() or {"agents": [], "approvals": [], "events": [], "max_agents": client.MAX_AGENTS}
     mine = [e for e in events.recent() if e["type"] != "theme"]
     return {"agents": team["agents"], "approvals": approvals.pending() + team["approvals"],
             "events": sorted(mine + team["events"], key=lambda e: e["time"])[-400:],
             "max_agents": team["max_agents"], "theme": theme(), "themes": THEMES,
-            "user_name": os.environ.get("JARVIS_USER_NAME", "").strip()[:30]}
+            "user_name": os.environ.get("JARVIS_USER_NAME", "").strip()[:30], "chat": chat_history()}
 
 
 SLASH_HELP = ("Commands (same as on Telegram):\n/stop - stop what I'm doing\n/screenshot - your screen (add left, "
@@ -884,6 +960,7 @@ def start(respond=None) -> str | None:
         return None
     _server.daemon_threads = True
     threading.Thread(target=_server.serve_forever, daemon=True, name="dashboard").start()
+    threading.Thread(target=_keep_chat, daemon=True, name="dashboard-chat").start()
     try:
         with open(HOOK_TOKEN_FILE, "w", encoding="utf-8") as f:
             f.write(TOKEN)

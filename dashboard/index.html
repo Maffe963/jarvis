@@ -1587,6 +1587,8 @@ fetch(`/state?token=${encodeURIComponent(TOKEN)}`).then(r => r.json()).then(stat
   picker.onchange = () => { applyTheme(picker.value, true); picker.blur(); };
   applyTheme(state.theme, false);
   for (const a of state.agents) agents[a.id] = { info: a, steps: [] };
+  window.jarvisChatHistory = state.chat || [];   // the saved chat (survives refreshes and restarts): chat.js
+  window.dispatchEvent(new Event("jarvis-history"));
   for (const e of state.events) handle(e);
   for (const a of state.agents) agents[a.id].info = a;
   for (const p of state.approvals) if (!document.getElementById("ap-" + p.approval)) approvalCard(p);
