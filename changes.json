@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-12-03",
+      "title": "Google Flights calendar: says why when it can't load",
+      "detail": "When Turk can't read Google Flights' price calendar he now says why, and a picture of what the page showed is saved to memory/flights_calendar.png. The calendar reader also looks like normal Chrome, gets past Google's cookie page, and finds the date box and prices more ways. Test it on the PC: .venv\\\\Scripts\\\\python.exe -m team.flights"
+    },
+    {
+      "date": "2026-12-03",
       "title": "Your chats stay after a refresh",
       "detail": "The dashboard's Chat tab now keeps its history (the last 2,000 messages, saved on the PC), so refreshing the page or restarting Jarvis no longer empties it. Agents that have since left the team still show by name."
     },

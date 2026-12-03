@@ -58,42 +58,91 @@ def _calendar_url(origin: str, destination: str, first: date, nights: int | None
     return "https://www.google.com/travel/flights?" + urllib.parse.urlencode({"q": words, "curr": "USD", "hl": "en"})
 
 
+DEBUG_SHOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "memory", "flights_calendar.png")
+last_problem = ""   # why the calendar couldn't be read last time (shown to Turk, and by the test below)
+
+
+def _cell_price(text: str) -> int | None:
+    found = re.search(r"\$\s?([\d,]+)", text or "") or re.search(r"([\d,]{2,})\s*(?:US dollars|USD)", text or "")
+    return int(found.group(1).replace(",", "")) if found else None
+
+
 def calendar_prices(origin: str, destination: str, start: date, end: date, nights: int | None) -> dict[str, int]:
     """{YYYY-MM-DD: lowest price in USD} from the date picker Google Flights shows (round trip prices are for
-    `nights`). Empty when the page couldn't be read; never raises."""
+    `nights`). Empty when the page couldn't be read (the reason is in last_problem, and what the page looked like in
+    memory/flights_calendar.png); never raises."""
+    global last_problem
+    last_problem = ""
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
+        last_problem = "Playwright isn't installed (pip install playwright, then playwright install chromium)"
         return {}
     prices: dict[str, int] = {}
+    page = None
     try:
         with _calendar_lock, sync_playwright() as p:
             try:
                 browser = p.chromium.launch(channel="chrome", headless=True)
             except Exception:
                 browser = p.chromium.launch(headless=True)
-            try:  # a fresh, empty browser: never the user's profile
-                page = browser.new_context(accept_downloads=False, service_workers="block", locale="en-US").new_page()
+            try:  # a fresh, empty browser: never the user's profile. A normal Chrome's user agent: Google gives
+                # "HeadlessChrome" a stripped-down page
+                agent = (f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                         f"Chrome/{browser.version.split('.')[0]}.0.0.0 Safari/537.36")
+                page = browser.new_context(accept_downloads=False, service_workers="block", locale="en-US",
+                                           user_agent=agent, viewport={"width": 1400, "height": 1000}).new_page()
                 page.set_default_timeout(15000)
                 page.goto(_calendar_url(origin, destination, start, nights), wait_until="domcontentloaded",
                           timeout=30000)
-                page.locator('input[aria-label*="Departure"]').first.click()
+                for consent in ("Accept all", "I agree", "Reject all"):  # Google's cookie page, outside the US
+                    button = page.get_by_role("button", name=consent)
+                    if button.count():
+                        button.first.click()
+                        page.wait_for_load_state("domcontentloaded")
+                        break
+                try:
+                    page.wait_for_load_state("networkidle", timeout=10000)
+                except Exception:
+                    pass
+                opened = False
+                for selector in ('input[aria-label*="Departure" i]', 'input[placeholder*="Departure" i]',
+                                 '[aria-label*="Departure date" i]', 'input[aria-label*="Depart" i]'):
+                    target = page.locator(selector)
+                    if target.count():
+                        target.first.click()
+                        opened = True
+                        break
+                if not opened:
+                    raise RuntimeError("couldn't find the departure date box on the Google Flights page")
                 page.wait_for_selector("[data-iso]", timeout=20000)
                 for _ in range(6):  # a month or two is shown at a time: page forward until the range is covered
-                    page.wait_for_timeout(1500)  # the prices fill in after the days
-                    for iso, text in page.eval_on_selector_all(
-                            "[data-iso]", "els => els.map(e => [e.getAttribute('data-iso'), e.innerText])"):
-                        found = re.search(r"\$\s?([\d,]+)", text or "")
-                        if found and start.isoformat() <= iso <= end.isoformat():
-                            prices[iso] = int(found.group(1).replace(",", ""))
+                    page.wait_for_timeout(2000)  # the prices fill in after the days
+                    for iso, text, label in page.eval_on_selector_all(
+                            "[data-iso]", "els => els.map(e => [e.getAttribute('data-iso'), e.innerText, "
+                                          "e.getAttribute('aria-label') || ''])"):
+                        price = _cell_price(text) or _cell_price(label)
+                        if price and start.isoformat() <= iso <= end.isoformat():
+                            prices[iso] = price
                     shown = page.eval_on_selector_all("[data-iso]", "els => els.map(e => e.getAttribute('data-iso'))")
                     if not shown or max(shown) >= end.isoformat():
                         break
-                    page.locator('[aria-label*="Next"]').last.click()
+                    page.locator('[aria-label*="Next" i]').last.click()
+                if not prices:
+                    raise RuntimeError("the calendar opened but showed no prices")
+            except Exception as e:
+                last_problem = str(e).splitlines()[0][:200]
+                try:
+                    os.makedirs(os.path.dirname(DEBUG_SHOT), exist_ok=True)
+                    page and page.screenshot(path=DEBUG_SHOT)
+                except Exception:
+                    pass
             finally:
                 browser.close()
     except Exception as e:
-        print(f"[flights] calendar: {e}")
+        last_problem = last_problem or str(e).splitlines()[0][:200]
+    if last_problem:
+        print(f"[flights] calendar: {last_problem}")
     return prices
 
 
@@ -266,7 +315,8 @@ def scan(origin: str, destination: str, start: date, end: date, nights: int | No
                      + ", ".join(f"{d[5:]} ${p:,}" for d, p in sorted(calendar.items())))
     else:
         cheapest = []
-        lines.append("Google Flights calendar: couldn't read it this time.")
+        lines.append(f"Google Flights calendar: couldn't read it this time ({last_problem or 'no reason given'}; "
+                     "what the page looked like is in memory/flights_calendar.png on the PC).")
     missing = [d for d in days if d.isoformat() not in calendar]
     live_days = missing + [date.fromisoformat(d) for d, _ in cheapest[:LIVE_DAYS]]
     if not duffel_token():
@@ -320,3 +370,16 @@ TOOL = ("scan_flights", "Prices for every day in a date range in one step (up to
          "nights": {"type": "integer", "description": "Round trip length; leave out for one way"},
          "cabin": {"type": "string", "description": "economy (default), premium_economy, business or first"}},
         ["origin", "destination", "start", "end"])
+
+
+
+if __name__ == "__main__":  # a test on the PC: .venv\Scripts\python.exe -m team.flights NYC LON 2027-08-01 2027-08-31 7
+    import sys
+
+    a = sys.argv[1:] or ["NYC", "LON", (date.today() + timedelta(days=60)).isoformat(),
+                         (date.today() + timedelta(days=74)).isoformat(), "7"]
+    found = calendar_prices(a[0], a[1], date.fromisoformat(a[2]), date.fromisoformat(a[3]),
+                            int(a[4]) if len(a) > 4 and a[4] != "0" else None)
+    print(f"{len(found)} days with prices" + (f": {dict(list(sorted(found.items()))[:10])}" if found else ""))
+    if last_problem:
+        print(f"Problem: {last_problem}\nWhat the page looked like: {DEBUG_SHOT}")
