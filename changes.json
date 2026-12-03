@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-12-03",
+      "title": "The dashboard as your main app",
+      "detail": "Install it as an app (Chrome: ⋮ > Cast, save and share > Install; phone: Add to Home Screen) for its own window and icon. Talk to Jarvis or an agent with the 🎙 button (transcribed on the PC; his answer is read out loud), turn on 🔔 pop-up notifications for answers, questions and approvals, 🔊 to hear every reply, and 🔍 to search everything you and the agents ever said. A Setup tab shows every connection green or red with its fix, saves keys to .env without opening Notepad, connects Spotify and Google, and restarts Jarvis. On a phone the dashboard is the chat, with the map one tap away."
+    },
+    {
+      "date": "2026-12-03",
       "title": "Chat on the dashboard",
       "detail": "A new Chat tab (now the first one) has your conversations as chat bubbles: one with Jarvis and one with each agent. Flights and other lists show as boxes, screenshots and files right in the chat, approvals with Yes/No buttons, and a typing indicator while Jarvis works. Pick a conversation at the top and the box at the bottom sends to it. Above the tabs, a \"needs you\" bar shows approvals waiting, agents with questions, problems from Jarvis's self-check and new messages; click one to go straight to it. Your name can replace \"You\"/\"OPERATOR\" everywhere on the dashboard: JARVIS_USER_NAME in .env."
     },
@@ -303,12 +308,6 @@
     }
   ],
   "planned": [
-    {
-      "when": "",
-      "title": "Easier setup",
-      "detail": "A Setup tab on the dashboard with a button or box for each connection (Claude sign-in, Spotify, Google, keys), so .env never needs editing by hand; and Jarvis and the team starting at sign-in from one switch.",
-      "who": "Claude Code + you"
-    },
     {
       "when": "2026-10-19T11:00",
       "title": "Install the Claude Code add-ons",

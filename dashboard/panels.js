@@ -3,17 +3,19 @@
 // esc() and openDrawer(). Four tabs; each shows one or more parts, and each part is fetched from /insights when
 // shown and refreshed at its own pace while it stays open.
 (() => {
-  const VIEWS = [["chat", "Chat"], ["feed", "Now"], ["agents", "Agents"], ["usage", "Usage"], ["system", "System"]];
+  const VIEWS = [["chat", "Chat"], ["feed", "Now"], ["agents", "Agents"], ["usage", "Usage"], ["system", "System"], ["setup", "Setup"]];
   const OWN = ["feed", "chat"];   // views that draw themselves (the feed here, the chat in chat.js), not from PARTS
-  const PARTS = { agents: ["board", "tasks", "projects", "sessions"], usage: ["usage"], system: ["system", "memory", "changes"] };
+  const PARTS = { agents: ["board", "tasks", "projects", "sessions"], usage: ["usage"], system: ["system", "memory", "changes"],
+                  setup: ["setup"] };
   const TITLES = { board: "What everyone's doing", tasks: "Tasks", projects: "Projects", sessions: "Claude Code sessions",
-                   system: "PC", memory: "Memory", changes: "Changes" };
+                   system: "PC", memory: "Memory", changes: "Changes", setup: "Setup" };
   const OLD = { tasks: "agents", sessions: "agents", projects: "agents", memory: "system", changes: "system" };  // saved views from before
-  const REFRESH = { board: 5000, tasks: 5000, sessions: 8000, usage: 30000, projects: 30000, system: 3000, memory: 20000, changes: 60000 };
+  const REFRESH = { board: 5000, tasks: 5000, sessions: 8000, usage: 30000, projects: 30000, system: 3000, memory: 20000, changes: 60000, setup: 10 * 60000 };
   const cache = {};   // part -> { data, at }: a part is refetched only when its own refresh time is up
   const aside = document.querySelector("aside"), nav = document.getElementById("views"), panel = document.getElementById("panel");
   let view = "feed", timer = null, wide = false;
   const opened = new Set();   // <details> left open, kept open across refreshes
+  let setupMsg = "";          // the Setup tab's last "saved" / "opened the sign-in" note, kept across repaints
 
   const get = tab => fetch(`/insights?tab=${tab}&token=${encodeURIComponent(TOKEN)}`).then(r => r.json());
   const n = x => x >= 1e6 ? (x / 1e6).toFixed(x >= 1e7 ? 0 : 1) + "M" : x >= 1e3 ? (x / 1e3).toFixed(x >= 1e4 ? 0 : 1) + "k" : String(x || 0);
@@ -44,6 +46,20 @@
 
   // ---------- views ----------
   const RENDER = {
+    setup(d) {   // every connection, green or red with its fix; settings filled in from here, never shown back
+      const mark = ok => ok === true ? "✅" : ok === false ? "⚠️" : "➖";
+      let html = h3("Connections", "checked just now");
+      html += (d.checks || []).map(c => `<div class="card"><b>${mark(c.ok)} ${esc(c.name)}</b> <span class="meta">${esc(c.what)}</span>` +
+        (c.ok === false && c.fix ? `<div class="meta">To fix it: ${esc(c.fix)}</div>` : "") + `</div>`).join("");
+      html += `<div class="card">Sign in: <button data-connect="spotify">Connect Spotify</button> <button data-connect="google">Connect Google Calendar</button>` +
+        `<div class="meta">Opens the sign-in page in the browser on the PC. Claude itself: on the PC run claude, then /login.</div></div>`;
+      html += h3("Settings", "saved to .env on the PC; values are never shown back");
+      html += (d.settings || []).map(x => `<div class="card setup-row"><b>${esc(x.label)}</b> <span class="meta">${x.set ? "✓ set" : "not set"} · ${esc(x.help)}</span>` +
+        `<div class="setup-edit"><input type="${x.secret ? "password" : "text"}" data-key="${esc(x.key)}" autocomplete="off" placeholder="${x.set ? "replace…" : "paste here"}">` +
+        `<button data-env="${esc(x.key)}">Save</button></div></div>`).join("");
+      html += `<div class="card"><button data-restart>Restart Jarvis</button> <span class="meta">to use saved settings</span><div class="meta" id="setup-msg">${esc(setupMsg)}</div></div>`;
+      return html;
+    },
     board(d) {   // one row per agent: now · done today · waiting on you · next
       if (!d.rows.length) return none("Nobody's on the team yet.");
       const time = s => new Date(s).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -335,7 +351,22 @@
     window.dispatchEvent(new Event("resize"));
   });
 
-  panel.addEventListener("click", ev => {
+  panel.addEventListener("click", async ev => {
+    const env = ev.target.closest("[data-env]"), connect = ev.target.closest("[data-connect]"), restart = ev.target.closest("[data-restart]");
+    if (env || connect || restart) {
+      const msg = panel.querySelector("#setup-msg");
+      let body;
+      if (env) {
+        const box = panel.querySelector(`input[data-key="${env.dataset.env}"]`);
+        if (!box || !box.value.trim()) return;
+        body = { action: "env", key: env.dataset.env, value: box.value.trim() }; box.value = "";
+      } else body = connect ? { action: "connect", service: connect.dataset.connect } : { action: "restart" };
+      const r = await api("/setup", body);
+      setupMsg = r.error || r.result || "";
+      if (msg) msg.textContent = setupMsg;
+      if (env && !r.error) { delete cache.setup; load(); }
+      return;
+    }
     if (ev.target.closest("[data-grow]")) {
       wide = !wide;
       try { localStorage.setItem("jarvis-panel-wide", wide ? "1" : "0"); } catch (e) {}
@@ -351,7 +382,7 @@
   document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
   document.addEventListener("keydown", ev => {   // shift + 1-4 picks a view
     if (ev.target.tagName === "INPUT" || !ev.shiftKey) return;
-    const i = "!@#$%".indexOf(ev.key);
+    const i = "!@#$%^".indexOf(ev.key);
     if (i >= 0 && VIEWS[i]) { ev.preventDefault(); show(VIEWS[i][0]); }
   });
 

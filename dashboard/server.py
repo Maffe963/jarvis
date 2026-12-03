@@ -12,6 +12,7 @@ delete it to make a new one) so the link keeps working; Telegram's /dashboard se
 """
 import hashlib
 import http.cookies
+import io
 import json
 import mimetypes
 import os
@@ -205,6 +206,122 @@ def say(text: str) -> None:
         events.emit("jarvis", direction="out", text=text.strip())
 
 
+MAX_VOICE_BYTES = 20 * 1024 * 1024   # about 20 minutes of speech
+_icons: dict[int, bytes] = {}
+
+
+def _icon(size: int) -> bytes:
+    """The app icon: a glowing ring with a J, drawn once per size."""
+    if size not in _icons:
+        from PIL import Image, ImageDraw, ImageFont
+
+        img = Image.new("RGB", (size, size), (11, 15, 20))
+        d = ImageDraw.Draw(img)
+        m = size // 8
+        d.ellipse((m, m, size - m, size - m), outline=(56, 189, 248), width=max(4, size // 24))
+        d.ellipse((size * 3 // 8, size * 3 // 8, size * 5 // 8, size * 5 // 8), fill=(56, 189, 248))
+        try:
+            font = ImageFont.truetype("arialbd.ttf", size // 3)
+            d.text((size / 2, size / 2), "J", font=font, fill=(11, 15, 20), anchor="mm")
+        except OSError:
+            pass  # no Arial (not Windows): the ring alone
+        out = io.BytesIO()
+        img.save(out, format="PNG")
+        _icons[size] = out.getvalue()
+    return _icons[size]
+
+
+def _search(query: str) -> list[dict]:
+    """Everything said or written (chats with Jarvis, agents' messages and jobs, notebooks, facts, notes), newest
+    matches first among the best."""
+    if len(query) < 2:
+        return []
+    try:
+        from memory import search
+
+        found = search.search(query, 30)
+    except Exception as e:
+        return [{"kind": "error", "title": "Search isn't working", "when": "", "text": str(e)}]
+    return [{"kind": r["kind"], "title": r["title"], "when": r["when"], "text": r["text"]} for r in found]
+
+
+# Settings the Setup tab may change in .env: never anything else (and never shown back once set).
+SETUP_KEYS = {
+    "JARVIS_USER_NAME": ("Your name", "Shown on the dashboard instead of You / OPERATOR", False),
+    "TELEGRAM_BOT_TOKEN": ("Telegram bot token", "From @BotFather", True),
+    "TELEGRAM_ALLOWED_USER_ID": ("Your Telegram user ID", "Only this account can control Jarvis", False),
+    "DUFFEL_ACCESS_TOKEN": ("Duffel token", "Live flight prices for Turk (search only)", True),
+    "ALPHAVANTAGE_API_KEY": ("Alpha Vantage key", "Market data for Frank and Reuben", True),
+    "ELEVENLABS_API_KEY": ("ElevenLabs key", "A more natural voice", True),
+    "SPOTIFY_CLIENT_ID": ("Spotify client ID", "Then Connect below", False),
+    "GOOGLE_CLIENT_ID": ("Google client ID", "Google Calendar; then Connect below", False),
+    "GOOGLE_CLIENT_SECRET": ("Google client secret", "Google Calendar", True),
+    "JARVIS_DASHBOARD_URL": ("Dashboard address", "auto = this PC's Tailscale address", False),
+}
+ENV_FILE = os.path.join(os.path.dirname(HERE), ".env")
+
+
+def setup_status() -> dict:
+    """For the Setup tab: how each connection is doing (Jarvis's self-check) and which settings are filled in."""
+    from tools import health
+
+    try:
+        rows = [{"key": k, "name": health.NAMES.get(k, k), "ok": good, "what": what, "fix": fix}
+                for k, good, what, fix in health.check(announce=False)]
+    except Exception as e:
+        rows = [{"key": "check", "name": "Self-check", "ok": False, "what": str(e), "fix": ""}]
+    settings = [{"key": k, "label": label, "help": help_, "secret": secret, "set": bool(os.environ.get(k, "").strip())}
+                for k, (label, help_, secret) in SETUP_KEYS.items()]
+    return {"checks": rows, "settings": settings, "services": ["spotify", "google"]}
+
+
+def _write_env(key: str, value: str) -> None:
+    """Set one line of .env (replacing it or adding it), keeping everything else as it is."""
+    try:
+        with open(ENV_FILE, "r", encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except FileNotFoundError:
+        lines = []
+    pattern = re.compile(rf"^\s*{re.escape(key)}\s*=")
+    found = False
+    for i, line in enumerate(lines):
+        if pattern.match(line):
+            lines[i], found = f"{key}={value}", True
+    if not found:
+        lines.append(f"{key}={value}")
+    with open(ENV_FILE + ".tmp", "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    os.replace(ENV_FILE + ".tmp", ENV_FILE)
+    os.environ[key] = value
+
+
+def _setup_action(body: dict) -> dict:
+    action = body.get("action")
+    if action == "env":
+        key, value = str(body.get("key", "")), str(body.get("value", "")).strip()
+        if key not in SETUP_KEYS:
+            return {"error": "That setting can't be changed here."}
+        if any(c in value for c in "\r\n\0") or len(value) > 500:
+            return {"error": "That value can't be used."}
+        _write_env(key, value)
+        return {"ok": True, "result": f"Saved {SETUP_KEYS[key][0]}. Restart Jarvis to use it."}
+    if action == "connect":
+        service = body.get("service")
+        if service not in ("spotify", "google"):
+            return {"error": "Unknown service."}
+        from tools import gcal, spotify
+
+        threading.Thread(target=(spotify.connect if service == "spotify" else gcal.connect), daemon=True).start()
+        return {"ok": True, "result": "A sign-in page opened in the browser on the PC: finish it there (you have 5 "
+                                      "minutes). If you're not at the PC, use Remote Desktop."}
+    if action == "restart":
+        from tools import updater
+
+        threading.Timer(1.0, updater._restart_after_reply).start()
+        return {"ok": True, "result": "Restarting Jarvis. This page reconnects when he's back."}
+    return {"error": "Unknown action."}
+
+
 def snapshot() -> dict:
     team = client.state() or {"agents": [], "approvals": [], "events": [], "max_agents": client.MAX_AGENTS}
     mine = [e for e in events.recent() if e["type"] != "theme"]
@@ -283,10 +400,11 @@ def _slash(text: str) -> str | None:
     return "I don't know that command. /help shows what I can do."
 
 
-def _command(text: str) -> None:
-    """Run a typed command through Jarvis, as if spoken, reporting the reply as an event. /commands work too."""
+def _command(text: str, via: str = "") -> None:
+    """Run a typed command through Jarvis, as if spoken, reporting the reply as an event. /commands work too.
+    `via`: "dashboard voice" when it was said into the dashboard's mic."""
     global _history
-    events.emit("jarvis", direction="in", text=text)
+    events.emit("jarvis", direction="in", text=text, **({"via": via} if via else {}))
     if text.startswith("/"):
         try:
             reply = _slash(text)
@@ -495,6 +613,23 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(data)
             except OSError:
                 self._send(404, b"That file is gone.", "text/plain")
+        elif path == "/manifest.webmanifest":  # so the dashboard installs as an app (Chrome/Edge: Install, phone: Add to Home)
+            given = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("token", [""])[0]
+            start = f"/?token={TOKEN}" if given and secrets.compare_digest(given.encode(), TOKEN.encode()) else "/"
+            icon = f"/icon.png?token={urllib.parse.quote(given)}&size=" if given else "/icon.png?size="
+            self._send(200, json.dumps({
+                "name": "J.A.R.V.I.S.", "short_name": "Jarvis", "start_url": start, "scope": "/", "display": "standalone",
+                "background_color": "#0b0f14", "theme_color": "#0b0f14",
+                "icons": [{"src": icon + str(n), "sizes": f"{n}x{n}", "type": "image/png", "purpose": "any"} for n in (192, 512)],
+            }).encode(), "application/manifest+json")
+        elif path == "/icon.png":
+            size = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("size", ["192"])[0]
+            self._send(200, _icon(512 if size == "512" else 192), "image/png")
+        elif path == "/sw.js":  # an installed app needs a service worker; this one only passes requests through
+            self._send(200, b"self.addEventListener('fetch', () => {});\n", "text/javascript; charset=utf-8")
+        elif path == "/search":
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("q", [""])[0].strip()[:200]
+            self._json({"results": _search(query)})
         elif path == "/inbox":  # what needs the user besides approvals: problems from Jarvis's self-check
             from tools import health
 
@@ -642,6 +777,9 @@ class Handler(BaseHTTPRequestHandler):
         if self._authorized() and urllib.parse.urlparse(self.path).path == "/upload":
             self._upload()
             return
+        if self._authorized() and urllib.parse.urlparse(self.path).path == "/voice":
+            self._voice()
+            return
         if not self._authorized() or (not self.headers.get("Content-Type", "").startswith("application/json")):
             self._send(403, b"", "text/plain")
             return
@@ -673,6 +811,8 @@ class Handler(BaseHTTPRequestHandler):
             if speaker is not None:
                 threading.Thread(target=speaker, args=(text,), daemon=True).start()
             self._json({"ok": True})
+        elif path == "/setup":
+            self._json(_setup_action(body))
         elif path == "/approve":
             self._json({"ok": client.answer_approval(body.get("approval", ""), bool(body.get("yes")))})
         elif path == "/made/open":  # on this PC: open a made file in its own app, or show it in its folder
@@ -687,6 +827,39 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": True})
         else:
             self._json({"error": "unknown"}, 404)
+
+    def _voice(self) -> None:
+        """A voice message recorded in the dashboard: transcribed on this PC (the same speech model as voice mode),
+        then sent like typed text, to Jarvis or to the agent whose chat is open."""
+        try:
+            length = int(self.headers.get("Content-Length", 0) or 0)
+        except ValueError:
+            length = 0
+        if not 0 < length <= MAX_VOICE_BYTES:
+            self._json({"error": "That recording is empty or too long."}, 400)
+            return
+        audio = self.rfile.read(length)
+        agent = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("agent", [""])[0]
+        try:
+            from faster_whisper.audio import decode_audio
+
+            from voice import stt
+
+            text = stt.transcribe(decode_audio(io.BytesIO(audio), sampling_rate=16000)).strip()
+        except Exception as e:
+            self._json({"error": f"Couldn't make out the recording ({type(e).__name__})."}, 500)
+            return
+        if not text:
+            self._json({"error": "I couldn't make out any words."})
+            return
+        if agent:
+            self._json({"text": text, "result": client.message_agent(agent, text, "dashboard")})
+            return
+        if _respond is None:
+            self._json({"error": "commands aren't available in this mode"}, 400)
+            return
+        threading.Thread(target=_command, args=(text, "dashboard voice"), daemon=True).start()
+        self._json({"text": text})
 
     def log_message(self, *args) -> None:
         pass

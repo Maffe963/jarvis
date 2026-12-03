@@ -621,6 +621,22 @@ def dashboard_screenshots() -> None:
             check("the download address can't reach other files", not server.SENT_NAME.match("../../.env"))
         finally:
             server.SENT_DIR = real_sent
+        real_env, server.ENV_FILE = server.ENV_FILE, os.path.join(TMP, ".env")
+        try:
+            with open(server.ENV_FILE, "w", encoding="utf-8") as f:
+                f.write("# keep me\nDUFFEL_ACCESS_TOKEN=old\nOTHER=1\n")
+            saved = server._setup_action({"action": "env", "key": "DUFFEL_ACCESS_TOKEN", "value": "new"})
+            with open(server.ENV_FILE, encoding="utf-8") as f:
+                text = f.read()
+            check("the Setup tab saves a setting and keeps the rest of .env", saved.get("ok") and
+                  "DUFFEL_ACCESS_TOKEN=new" in text and "OTHER=1" in text and "# keep me" in text and "old" not in text)
+            check("the Setup tab can't change other settings",
+                  "error" in server._setup_action({"action": "env", "key": "ANTHROPIC_API_KEY", "value": "x"})
+                  and "error" in server._setup_action({"action": "env", "key": "DUFFEL_ACCESS_TOKEN", "value": "a\nB=1"}))
+        finally:
+            server.ENV_FILE = real_env
+            os.environ.pop("DUFFEL_ACCESS_TOKEN", None)
+        check("the dashboard has an app icon", server._icon(192)[:4] == b"\x89PNG")
         check("the dashboard serves the chat panel", "/chat.js" in server.STATIC
               and os.path.exists(os.path.join(ROOT, "dashboard", "chat.js")))
         check("the dashboard knows Telegram's commands", "/screenshot" in server._slash("/help")

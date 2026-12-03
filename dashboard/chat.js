@@ -51,7 +51,34 @@
         break;
       default: return;
     }
-    if (live) { draw(); bar(); }
+    if (live) { draw(); bar(); alertFor(e); }
+  }
+
+  // ---------- notifications and reading aloud ----------
+  function alertFor(e) {
+    let title = "", body = "", thread = "jarvis";
+    if (e.type === "jarvis" && e.direction === "out") {
+      title = nameOfThread("jarvis"); body = e.text;
+      if ((prefs.speak || speakNext) && !document.hidden) say(e.text);
+      speakNext = false;
+    } else if (e.type === "message" && agents[e.sender] && USER_IDS.includes(e.to)) {
+      title = agents[e.sender].info.name + (e.to === "user" ? " asks" : ""); body = e.text; thread = e.sender;
+    } else if (e.type === "result" && agents[e.agent]) {
+      title = `${agents[e.agent].info.name} finished`; body = e.text; thread = e.agent;
+    } else if (e.type === "approval") {
+      title = `🔐 ${e.who} wants your OK`; body = e.question; thread = e.agent && agents[e.agent] ? e.agent : "jarvis";
+    } else return;
+    if (!prefs.notify || !("Notification" in window) || Notification.permission !== "granted") return;
+    if (!document.hidden && chatOpen() && current === thread) return;   // you're looking at it
+    const text = String(body || "").replace(/\s+/g, " ").slice(0, 180);
+    const show = reg => reg ? reg.showNotification(title, { body: text, tag: thread, icon: `/icon.png?token=${encodeURIComponent(TOKEN)}&size=192` })
+      : new Notification(title, { body: text, tag: thread });
+    navigator.serviceWorker?.getRegistration().then(show, () => show(null)) ?? show(null);
+  }
+  function say(text) {
+    if (!("speechSynthesis" in window)) return;
+    const plain = String(text).replace(/https?:\/\/\S+/g, "").replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\uFE0F\u20E3]/gu, "").slice(0, 600);
+    speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(plain));
   }
 
   // ---------- drawing ----------
@@ -82,15 +109,26 @@
     }).join("");
   }
   const last = id => { const t = threads[id] || []; return t.length ? t[t.length - 1].time : 0; };
+  const prefs = { notify: false, speak: false };
+  let speakNext = false;
+  try { Object.assign(prefs, JSON.parse(localStorage.getItem("jarvis-chat-prefs") || "{}")); } catch (e) {}
+  const savePrefs = () => { try { localStorage.setItem("jarvis-chat-prefs", JSON.stringify(prefs)); } catch (e) {} };
+  function tools() {
+    const on = (k) => prefs[k] ? "on" : "";
+    return `<span class="c-tools"><button data-tool="search" title="Search everything">🔍</button>` +
+      `<button data-tool="notify" class="${on("notify") && "Notification" in window && Notification.permission === "granted" ? "on" : ""}" title="Pop-up notifications when something needs you or an answer arrives">🔔</button>` +
+      `<button data-tool="speak" class="${on("speak")}" title="Read Jarvis's replies aloud here">🔊</button></span>`;
+  }
   function drawHead() {
     const a = agents[current];
-    head.innerHTML = a ? `<b>${esc(a.info.name)}</b> <span class="meta">${esc(a.info.role || "")}</span>` +
+    head.innerHTML = tools() + (a ? `<b>${esc(a.info.name)}</b> <span class="meta">${esc(a.info.role || "")}</span>` +
       `<div class="meta">${esc(T.statusWord ? T.statusWord(a.info.status) : a.info.status)}${a.activity ? " · " + esc(a.activity) : ""}</div>`
-      : `<b>${esc(nameOfThread("jarvis"))}</b> <span class="meta">type below, or /help for commands</span>`;
+      : `<b>${esc(nameOfThread("jarvis"))}</b> <span class="meta">type or talk below, or /help for commands</span>`);
   }
   function draw() {
     if (!threads[current]) current = "jarvis";
     if (!chatOpen()) { drawList(); return; }
+    if (searching) { drawList(); drawHead(); return; }   // search results stay until you go back
     const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
     const items = threads[current] || [];
     log.innerHTML = (items.length ? items.slice(-200).map(bubble).join("") : `<div class="none">No messages yet.</div>`) +
@@ -111,6 +149,7 @@
     box.placeholder = `Message ${agents[agent].info.name}…`;
   }
   function open(id) {
+    searching = null;
     current = threads[id] || agents[id] ? id : "jarvis";
     threads[current] = threads[current] || [];
     try { localStorage.setItem("jarvis-chat-thread", current); } catch (e) {}
@@ -143,9 +182,76 @@
     setTimeout(checkProblems, 60e3);
   }
 
+  // ---------- search ----------
+  const searchForm = document.getElementById("chat-search"), searchBox = document.getElementById("chat-q");
+  let searching = null;
+  searchForm.addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const q = searchBox.value.trim();
+    if (q.length < 2) return;
+    log.innerHTML = '<div class="none">Searching…</div>';
+    try {
+      const r = await fetch(`/search?q=${encodeURIComponent(q)}&token=${encodeURIComponent(TOKEN)}`);
+      searching = { q, results: (await r.json()).results || [] };
+    } catch (e) { searching = { q, results: [] }; }
+    drawSearch();
+  });
+  function drawSearch() {
+    const r = searching.results;
+    log.innerHTML = `<div class="c-note">${r.length} result${r.length === 1 ? "" : "s"} for “${esc(searching.q)}” · <a href="#" data-close-search>back to the chat</a></div>` +
+      r.map(x => `<div class="c-result-row"><div class="c-meta">${esc(x.kind)} · ${esc(x.title || "")}${x.when ? " · " + esc(String(x.when).slice(0, 16).replace("T", " ")) : ""}</div>` +
+        `${esc(x.text).replace(/«/g, "<b>").replace(/»/g, "</b>")}</div>`).join("");
+    log.scrollTop = 0;
+  }
+
+  // ---------- talking: record in the browser, transcribed on the PC ----------
+  const mic = document.getElementById("mic");
+  let recorder = null, chunks = [];
+  mic?.addEventListener("click", async () => {
+    if (recorder) { recorder.stop(); return; }
+    if (!navigator.mediaDevices?.getUserMedia) { alert("This browser can't record here (it needs https or localhost)."); return; }
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch (e) { alert("The microphone isn't allowed for this page: allow it in the browser's site settings."); return; }
+    chunks = [];
+    recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = ev => ev.data.size && chunks.push(ev.data);
+    recorder.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop());
+      mic.classList.remove("rec"); recorder = null;
+      const agent = window.jarvisChatTarget();
+      const blob = new Blob(chunks, { type: chunks[0]?.type || "audio/webm" });
+      if (!agent) { typing = true; draw(); }
+      try {
+        const r = await fetch(`/voice${agent ? `?agent=${encodeURIComponent(agent)}` : ""}`, {
+          method: "POST", headers: { "Content-Type": blob.type, "X-Jarvis-Token": TOKEN }, body: blob });
+        const d = await r.json();
+        if (d.error) { typing = false; add(agent || "jarvis", { from: "note", text: "🎙 " + d.error, time: Date.now() / 1000 }); draw(); }
+        else if (!agent) speakNext = true;   // you talked to him: his answer is read out loud
+      } catch (e) { typing = false; draw(); }
+    };
+    recorder.start(); mic.classList.add("rec");
+  });
+
   // ---------- clicks ----------
+  head.addEventListener("click", async ev => {
+    const b = ev.target.closest("[data-tool]"); if (!b) return;
+    if (b.dataset.tool === "search") {
+      searchForm.classList.toggle("open");
+      if (searchForm.classList.contains("open")) searchBox.focus(); else { searching = null; draw(); }
+    } else if (b.dataset.tool === "notify") {
+      if (!("Notification" in window)) { alert("This browser doesn't do notifications."); return; }
+      if (!prefs.notify && Notification.permission !== "granted") {
+        if (await Notification.requestPermission() !== "granted") { alert("Notifications are blocked for this page in the browser's settings."); return; }
+      }
+      prefs.notify = !prefs.notify; savePrefs(); drawHead();
+    } else if (b.dataset.tool === "speak") {
+      prefs.speak = !prefs.speak; savePrefs(); if (!prefs.speak) speechSynthesis?.cancel(); drawHead();
+    }
+  });
   list.addEventListener("click", ev => { const b = ev.target.closest("[data-thread]"); if (b) open(b.dataset.thread); });
   log.addEventListener("click", ev => {
+    if (ev.target.closest("[data-close-search]")) { ev.preventDefault(); searching = null; draw(); return; }
     const yes = ev.target.closest("[data-yes]"), no = ev.target.closest("[data-no]");
     if (yes || no) {
       const id = (yes || no).dataset.yes || (yes || no).dataset.no;

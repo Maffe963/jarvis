@@ -454,7 +454,14 @@ def board(team: dict) -> dict:
 
 
 SECTIONS = {"tasks": tasks, "sessions": sessions, "projects": projects, "board": board}  # these need the team's state
-PLAIN = {"usage": usage_report, "system": system, "memory": memory, "summary": summary, "changes": upkeep.overview}
+def setup() -> dict:
+    from dashboard import server
+
+    return server.setup_status()
+
+
+PLAIN = {"usage": usage_report, "system": system, "memory": memory, "summary": summary, "changes": upkeep.overview,
+         "setup": setup}
 
 
 def get(tab: str, team: dict) -> object:
