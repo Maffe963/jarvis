@@ -169,6 +169,18 @@ and Spotify are checked when Jarvis starts and every hour. Send `/health`, or as
 full list any time. Without Claude, the offline brain only does simple things (apps, volume, music, timers) and
 says so instead of guessing.
 
+## The dashboard as an app
+
+The dashboard's **Chat** tab is the main way to use Jarvis: a conversation with him and with each agent, with
+flights and other lists as boxes, screenshots and files inline, approvals with Yes/No, and a "needs you" bar on top.
+The box at the bottom takes the same /commands as Telegram. 🎙 records a voice message in the browser (transcribed on
+the PC); 🔔 turns on pop-up notifications; 🔊 reads replies aloud; 🔍 searches everything said or written. The
+**Setup** tab shows every connection with its fix and saves keys to `.env` (only the settings it lists).
+
+Install it as an app for its own window and taskbar icon: in Chrome or Edge, ⋮ > Cast, save and share > Install
+page as app (or the install icon in the address bar); on a phone, Share > Add to Home Screen. The microphone and
+notifications need the https Tailscale address or http://127.0.0.1 on the PC itself.
+
 ## The dashboard from your phone
 
 The dashboard only listens on the PC itself. To open it from your phone anywhere, put it on your own private
