@@ -565,6 +565,9 @@ def flight_scan() -> None:
     ok, _ = flights.check_connections([seg("JFK", "ATL", "2027-08-01T08:00:00", "2027-08-01T10:00:00"),
                                        seg("ATL", "LAX", "2027-08-01T10:40:00", "2027-08-01T12:30:00")])
     check("a 40-minute connection is too tight", not ok)
+    check("calendar prices read from the day's text or its label",
+          flights._cell_price("12\n$712") == 712 and flights._cell_price("Friday, August 1, 1,040 US dollars") == 1040
+          and flights._cell_price("12") is None)
     ok, _ = flights.check_connections([seg("LHR", "JFK", "2027-08-01T08:00:00", "2027-08-01T11:00:00", oc="GB"),
                                        seg("JFK", "LAX", "2027-08-01T12:30:00", "2027-08-01T15:30:00")])
     check("landing in the US from abroad needs 2 hours", not ok)
