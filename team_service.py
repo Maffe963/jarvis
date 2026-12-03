@@ -23,6 +23,10 @@ from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv(os.path.join(ROOT, ".env"))
 
+from tools import quiet  # noqa: E402
+
+quiet.install()  # no console windows for the agents' Claude Code and the rest
+
 from team import agents, approvals, client, events, health, messages  # noqa: E402
 from tools import system  # noqa: E402
 

@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-12-03",
+      "title": "No more pop-up command windows",
+      "detail": "The programs Jarvis and the agents run in the background (Claude Code, git, PowerShell, ffmpeg, Tailscale...) no longer open cmd or PowerShell windows. Apps Jarvis opens for you still appear as usual."
+    },
+    {
+      "date": "2026-12-03",
       "title": "Jarvis's own replies are tidy too",
       "detail": "When Jarvis answers in the dashboard or on Telegram (anything you read rather than hear), he now uses the same layout as the agents: the answer first, short sections with an emoji heading, options as numbered boxes with 🛫/🛬 lines, and a pick. Passing on Turk's flights keeps Turk's layout instead of turning it into sentences. Stray **bold** and bullets show properly in the dashboard instead of as symbols."
     },
