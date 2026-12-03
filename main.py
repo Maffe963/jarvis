@@ -8,6 +8,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+from tools import quiet  # noqa: E402
+
+quiet.install()  # no console windows for the programs Jarvis runs in the background (Claude Code, git, ...)
+
 import anthropic
 
 from brain import NEW_MESSAGE, BackendError, TaskInterrupted, cancel_task, standby_backend, think, warm_up

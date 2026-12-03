@@ -547,6 +547,10 @@ def travel_and_safety() -> None:
         brain_text = f.read()
     with open(os.path.join(ROOT, "dashboard", "server.py"), encoding="utf-8") as f:
         dash_text = f.read()
+    from tools import quiet
+
+    check("background helpers open with no window; apps you open still show",
+          quiet.background({"stdout": -1}) and not quiet.background({}) and not quiet.background({"stdout": -1, "creationflags": 8}))
     check("Jarvis lays out what's read on a screen like the agents do",
           "READ_LAYOUT" in brain_text and "READ_LAYOUT" in dash_text)
     with open(os.path.join(ROOT, "agents", "turk.json"), encoding="utf-8") as f:
