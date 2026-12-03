@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-12-03",
+      "title": "Agents report back in Jarvis's chat",
+      "detail": "When you hand something to an agent, its answer, its finished result and any question it has also show up in your chat with Jarvis, labelled with the agent's name (tap the name to open its own chat). Its step-by-step updates stay in its own chat, so Jarvis's chat stays readable."
+    },
+    {
+      "date": "2026-12-03",
       "title": "The dashboard as your main app",
       "detail": "Install it as an app (Chrome: ⋮ > Cast, save and share > Install; phone: Add to Home Screen) for its own window and icon. Talk to Jarvis or an agent with the 🎙 button (transcribed on the PC; his answer is read out loud), turn on 🔔 pop-up notifications for answers, questions and approvals, 🔊 to hear every reply, and 🔍 to search everything you and the agents ever said. A Setup tab shows every connection green or red with its fix, saves keys to .env without opening Notepad, connects Spotify and Google, and restarts Jarvis. On a phone the dashboard is the chat, with the map one tap away."
     },
