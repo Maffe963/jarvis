@@ -325,12 +325,12 @@ def round_trip_options(origin: str, destination: str, depart: date, back: date, 
                 if not outbound:
                     raise RuntimeError("no outbound flights showed")
                 for i, (out, label) in enumerate(outbound):
-                    if i:  # back to the outbound list for the next one
-                        try:
-                            page.go_back(wait_until="domcontentloaded", timeout=20000)
-                            wait_for_new(page, set())
-                        except Exception:
-                            open_search()
+                    if i:  # the outbound list again for the next one: a fresh search (going back doesn't reliably
+                        # bring the list back), and that flight found again by airline and times
+                        again = {(f["airline"], f["depart"], f["arrive"]): l for f, l in open_search()}
+                        label = again.get((out["airline"], out["depart"], out["arrive"]), "")
+                        if not label:
+                            continue
                     before = set(page.evaluate(labels_js))
                     clicked = page.evaluate("l => { const e = [...document.querySelectorAll('[aria-label]')]"
                                             ".find(x => x.getAttribute('aria-label') === l); if (e) e.click(); return !!e; }",
@@ -364,7 +364,7 @@ def round_trip_section(origin: str, destination: str, days: list[date], nights: 
         lines.append(f"Round trip {origin}⇄{destination}, out {day.isoformat()}, back {back.isoformat()}"
                      + ("" if options else f": none found ({problem or 'no flights'})"))
         for n, o in enumerate(options, 1):
-            lines.append(f" Option {n} OUT:" + _day_line(o["out"]).replace(" one way", " (from)"))
+            lines.append(f" Option {n} OUT:" + _day_line(o["out"]).replace(" one way", " round trip, from"))
             if o["backs"]:
                 lines += [" BACK:" + _day_line(b).replace(" one way", " round trip total") for b in o["backs"]]
             else:
