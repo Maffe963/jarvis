@@ -1393,8 +1393,13 @@ function workLine(id, t, verb) {
 }
 // Feed text as HTML: web links, plus files the team made (opened in the viewer) once that's loaded.
 // A paragraph starting with a number emoji (1️⃣ 2️⃣ ...) is one item of a list (a flight, a listing): it gets its own box.
+// A little Markdown that slips through (Claude's habit): **bold** and # headings become bold, "- " bullets "•".
+function tidy(html) {
+  return html.replace(/\*\*([^*\n]+?)\*\*/g, "<b>$1</b>").replace(/^#{1,4}\s+(.+)$/gm, "<b>$1</b>")
+             .replace(/^\s*[-*]\s+/gm, "• ");
+}
 function feedHtml(t) {
-  const one = s => window.jarvisMade ? jarvisMade.link(s) : linkify(s);
+  const one = s => tidy(window.jarvisMade ? jarvisMade.link(s) : linkify(s));
   const card = /^\s*(?:[0-9]\uFE0F?\u20E3|\u{1F51F})/u;
   let out = "", prevCard = false;
   for (const p of String(t ?? "").split(/\n[ \t]*\n/)) {

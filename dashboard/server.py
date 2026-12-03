@@ -491,7 +491,11 @@ def _command(text: str, via: str = "") -> None:
         return
     with _busy:
         try:
-            _history, reply = _respond(_history, text, lambda q: approvals.ask(q, "Jarvis"),
+            from brain import READ_LAYOUT
+
+            note = f"[Typed in the dashboard. {READ_LAYOUT}]\n" if via != "dashboard voice" else \
+                f"[Said into the dashboard's microphone; the reply is shown and read aloud. {READ_LAYOUT}]\n"
+            _history, reply = _respond(_history, note + text, lambda q: approvals.ask(q, "Jarvis"),
                                        lambda said: events.emit("jarvis", direction="out", text=said),
                                        history_file=HISTORY_FILE)
         except Exception as e:
