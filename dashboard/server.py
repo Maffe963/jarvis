@@ -151,6 +151,59 @@ def public_url() -> str | None:
     return f"{PUBLIC_URL}/?token={TOKEN}" if _server and PUBLIC_URL else None
 
 
+SHOTS_DIR = os.path.join(os.path.dirname(HERE), "memory", "screenshots")  # screenshots shown in the feed
+KEEP_SHOTS = 40
+SHOT_NAME = re.compile(r"^shot-\d{8}-\d{6}-\d+\.jpg$")
+
+
+def share_screenshot(jpeg: bytes, caption: str = "") -> None:
+    """Show a screenshot in the dashboard's feed too (kept in memory/screenshots, the newest 40)."""
+    try:
+        os.makedirs(SHOTS_DIR, exist_ok=True)
+        name = f"shot-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.randbelow(10**6)}.jpg"
+        with open(os.path.join(SHOTS_DIR, name), "wb") as f:
+            f.write(jpeg)
+        for old in sorted(n for n in os.listdir(SHOTS_DIR) if SHOT_NAME.match(n))[:-KEEP_SHOTS]:
+            os.remove(os.path.join(SHOTS_DIR, old))
+        events.emit("jarvis", direction="out", text=caption or "📸 Screenshot", image=name)
+    except OSError as e:
+        print(f"[dashboard] couldn't keep the screenshot: {e}")
+
+
+SENT_DIR = os.path.join(os.path.dirname(HERE), "memory", "sent")  # files Jarvis sent you, to download here too
+KEEP_SENT = 30
+SENT_NAME = re.compile(r"^sent-\d+-[\w .()&,'+-]{1,120}$")
+MAX_SENT_BYTES = 200 * 1024 * 1024
+
+
+def share_file(path: str, caption: str = "") -> bool:
+    """Offer a file Jarvis sent you (on Telegram) for download in the dashboard's feed too: a copy in
+    memory/sent, the newest 30."""
+    import shutil
+
+    try:
+        if os.path.getsize(path) > MAX_SENT_BYTES:
+            return False
+        os.makedirs(SENT_DIR, exist_ok=True)
+        safe = re.sub(r"[^\w .()&,'+-]", "_", os.path.basename(path))[:120] or "file"
+        name = f"sent-{time.time_ns()}-{safe}"
+        shutil.copyfile(path, os.path.join(SENT_DIR, name))
+        for old in sorted(n for n in os.listdir(SENT_DIR) if SENT_NAME.match(n))[:-KEEP_SENT]:
+            os.remove(os.path.join(SENT_DIR, old))
+        events.emit("jarvis", direction="out", text=caption or f"📎 {os.path.basename(path)}", file=name,
+                    file_label=os.path.basename(path))
+        return True
+    except OSError as e:
+        print(f"[dashboard] couldn't offer the file: {e}")
+        return False
+
+
+def say(text: str) -> None:
+    """Something Jarvis tells you unasked (a reminder, a timer, an agent's news): in the feed too."""
+    if _server is not None and text and text.strip():
+        events.emit("jarvis", direction="out", text=text.strip())
+
+
 def snapshot() -> dict:
     team = client.state() or {"agents": [], "approvals": [], "events": [], "max_agents": client.MAX_AGENTS}
     mine = [e for e in events.recent() if e["type"] != "theme"]
@@ -159,10 +212,87 @@ def snapshot() -> dict:
             "max_agents": team["max_agents"], "theme": theme(), "themes": THEMES}
 
 
+SLASH_HELP = ("Commands (same as on Telegram):\n/stop - stop what I'm doing\n/screenshot - your screen (add left, "
+              "right, main, all, an app or a browser tab)\n/voice on or /voice off - \"hey Jarvis\"\n/status - CPU, "
+              "memory and open apps\n/health - check that everything I need works\n/restart - restart me (/restart "
+              "team: the agent team, /restart all: both)\n/off - turn me off on the PC\n/help - this list\n\nAnything "
+              "else you type, I do as if you'd said it.")
+
+
+def _slash(text: str) -> str | None:
+    """A /command typed in the dashboard, the same ones Telegram has. Returns the reply (None: nothing to say)."""
+    command, _, arg = text.partition(" ")
+    command, arg = command.lower(), arg.strip()
+    if command in ("/help", "/start", "/commands"):
+        return SLASH_HELP
+    if command == "/stop":
+        import brain
+
+        brain.cancel_task()
+        return "🛑 Stopping."
+    if command == "/screenshot":
+        from tools import phone
+
+        jpeg, what = phone.capture(arg)
+        if jpeg is None:
+            return what
+        share_screenshot(jpeg, f"📸 Your {what} right now.")
+        return None
+    if command == "/status":
+        from tools import system
+
+        apps = sorted({system._app_label(w) for w in system._app_windows()})
+        return f"{system.system_info()}\nOpen apps: {', '.join(apps) or 'none'}"
+    if command == "/voice":
+        from tools import voice_settings
+        from voice import mic
+
+        if arg.lower() in ("on", "off"):
+            return voice_settings.set_listening(arg.lower() == "on")
+        return f"Voice activation is {'on' if mic.listening() else 'off'}. Type /voice on or /voice off."
+    if command == "/health":
+        from tools import health
+
+        return health.check_health()
+    if command == "/dashboard":
+        return public_url() or url() or "The dashboard isn't running."
+    if command == "/restart":
+        from tools import updater
+
+        if arg.lower() in ("team", "agents", "all", "both", "everything"):
+            events.emit("jarvis", direction="out", text="🔄 Restarting the agent team...")
+            back = client.restart_service()
+            if arg.lower() in ("team", "agents") or not back:
+                return ("✅ The agent team is back; unfinished agents carry on." if back
+                        else "⚠️ The agent team didn't come back. Check memory/team/service.log on the PC.")
+        events.emit("jarvis", direction="out", text="🔄 Restarting Jarvis. This page reconnects when I'm back.")
+        updater._restart_after_reply()
+        return None
+    if command == "/off":
+        if approvals.ask("Turn Jarvis off on the PC?", "Jarvis"):
+            import tray
+
+            events.emit("jarvis", direction="out", text="Turning off. 👋 Send /on on Telegram to start me again.")
+            threading.Timer(1.0, tray.turn_off).start()
+            return None
+        return "OK, staying on."
+    if command == "/on":
+        return "I'm already on. 👍"
+    return "I don't know that command. /help shows what I can do."
+
+
 def _command(text: str) -> None:
-    """Run a typed command through Jarvis, as if spoken, reporting the reply as an event."""
+    """Run a typed command through Jarvis, as if spoken, reporting the reply as an event. /commands work too."""
     global _history
     events.emit("jarvis", direction="in", text=text)
+    if text.startswith("/"):
+        try:
+            reply = _slash(text)
+        except Exception as e:
+            reply = f"That didn't work: {e}"
+        if reply:
+            events.emit("jarvis", direction="out", text=reply)
+        return
     with _busy:
         try:
             _history, reply = _respond(_history, text, lambda q: approvals.ask(q, "Jarvis"),
@@ -337,6 +467,32 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"items": made.recent()})
         elif path in ("/made/file", "/made/text"):
             self._made(path, urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("id", [""])[0])
+        elif path == "/shot":
+            name = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("name", [""])[0]
+            try:
+                if not SHOT_NAME.match(name):
+                    raise FileNotFoundError
+                with open(os.path.join(SHOTS_DIR, name), "rb") as f:
+                    self._send(200, f.read(), "image/jpeg")
+            except OSError:
+                self._send(404, b"That screenshot is gone.", "text/plain")
+        elif path == "/sent":
+            name = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("name", [""])[0]
+            try:
+                if not SENT_NAME.match(name) or "/" in name or "\\" in name or ".." in name:
+                    raise FileNotFoundError
+                with open(os.path.join(SENT_DIR, name), "rb") as f:
+                    data = f.read()
+                label = name.split("-", 2)[2]
+                self.send_response(200)
+                self.send_header("Content-Type", mimetypes.guess_type(label)[0] or "application/octet-stream")
+                self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{urllib.parse.quote(label)}")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(data)
+            except OSError:
+                self._send(404, b"That file is gone.", "text/plain")
         elif path == "/insights":
             tab = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("tab", [""])[0]
             try:

@@ -110,6 +110,12 @@ def deliver(text: str, phone: bool = True, kind: str = "") -> str:
         print(f"[held: {'do not disturb' if dnd() else 'quiet hours'}] {text}")
     else:
         _say(text)
+    try:  # the dashboard's feed shows it too, whether it was said or held
+        from dashboard import server
+
+        server.say(text)
+    except Exception:
+        pass
     if _phone is not None and phone:  # phone=False: the team service already messaged the phone
         try:
             _phone(text)
