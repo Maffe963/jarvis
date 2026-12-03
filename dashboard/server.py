@@ -101,7 +101,8 @@ _busy = threading.Lock()
 
 
 SETTINGS_FILE = os.path.join(os.path.dirname(HERE), "memory", "dashboard.json")
-STATIC = {"/scene3d.js": "text/javascript; charset=utf-8", "/panels.js": "text/javascript; charset=utf-8"}  # other files the page loads (fixed list, nothing else)
+STATIC = {"/scene3d.js": "text/javascript; charset=utf-8", "/panels.js": "text/javascript; charset=utf-8",
+          "/chat.js": "text/javascript; charset=utf-8"}  # other files the page loads (fixed list, nothing else)
 THEMES = {"command": "Command Center", "village": "Village", "hud": "Stark HUD", "synthwave": "Synthwave",
           "galaxy": "Deep Space", "matrix": "Mainframe", "abyss": "The Abyss", "forge": "Dragon Forge", "aurora": "Aurora",
           "zen": "Zen Garden", "clockwork": "Clockwork Workshop", "mars": "Mars Colony"}
@@ -209,7 +210,8 @@ def snapshot() -> dict:
     mine = [e for e in events.recent() if e["type"] != "theme"]
     return {"agents": team["agents"], "approvals": approvals.pending() + team["approvals"],
             "events": sorted(mine + team["events"], key=lambda e: e["time"])[-400:],
-            "max_agents": team["max_agents"], "theme": theme(), "themes": THEMES}
+            "max_agents": team["max_agents"], "theme": theme(), "themes": THEMES,
+            "user_name": os.environ.get("JARVIS_USER_NAME", "").strip()[:30]}
 
 
 SLASH_HELP = ("Commands (same as on Telegram):\n/stop - stop what I'm doing\n/screenshot - your screen (add left, "
@@ -493,6 +495,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(data)
             except OSError:
                 self._send(404, b"That file is gone.", "text/plain")
+        elif path == "/inbox":  # what needs the user besides approvals: problems from Jarvis's self-check
+            from tools import health
+
+            problems = [{"key": k, "what": v.get("what", ""), "fix": v.get("fix", "")}
+                        for k, v in health._state().items() if isinstance(v, dict)]
+            self._json({"problems": problems})
         elif path == "/insights":
             tab = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("tab", [""])[0]
             try:
