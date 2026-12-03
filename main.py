@@ -294,7 +294,8 @@ def run_remote() -> None:
     if phone is None:
         print("Phone control isn't set up: add TELEGRAM_BOT_TOKEN to .env (see telegram_bot.py).")
         return
-    set_announcer(lambda msg: (print(f"Jarvis: {msg}"), phone.notify(msg)))
+    from dashboard import server as dashboard_server
+    set_announcer(lambda msg: (print(f"Jarvis: {msg}"), phone.notify(msg), dashboard_server.say(msg)))
     start_dashboard()
     start_team(lambda msg: print(f"Jarvis: {msg}"))  # the team service messages the phone itself
     reminders.start()

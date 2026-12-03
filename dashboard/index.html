@@ -61,6 +61,8 @@
   .item .more { color: var(--accent); font-size: 12px; text-decoration: none; }
   .item .txt a, #drawer pre a { color: var(--accent); text-decoration: underline; word-break: break-all; }
   .item .txt { white-space: pre-line; }
+  .item .sent-file { display: inline-block; margin-top: 6px; color: var(--accent); font-weight: 600; text-decoration: none; }
+  .item img.shot { display: block; max-width: 100%; margin-top: 6px; border-radius: 6px; cursor: zoom-in; }
   .item .card-block { margin: 6px 0; padding: 6px 9px; border-left: 3px solid var(--accent); border-radius: 6px;
                       background: color-mix(in srgb, var(--accent) 10%, transparent); }   /* keep the agents' line breaks: lists and blocks, not one paragraph */
   footer { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px 20px; border-top: var(--border); background: var(--footer-bg); }
@@ -1472,7 +1474,21 @@ function handle(e) {
       feed("you", `${t} · ${e.who}`, e.approved ? "approved" : "declined"); break;
     case "jarvis":
       if (e.direction === "in") { feed("you", `${t} · ${T.words.user}${e.via ? ` (${VIA[e.via] || e.via})` : ""} → ${T.words.jarvis}`, e.text); flyMessage("user", "jarvis", T.status.waiting, "user", e.text); }
-      else { feed("jar", `${t} · ${T.words.jarvis}${e.via ? ` → ${VIA[e.via] || e.via}` : ""}`, e.text); flyMessage("jarvis", "user", T.status.working, "msg", e.text); }
+      else {
+        feed("jar", `${t} · ${T.words.jarvis}${e.via ? ` → ${VIA[e.via] || e.via}` : ""}`, e.text); flyMessage("jarvis", "user", T.status.working, "msg", e.text);
+        if (e.image) {   // a screenshot: shown in the feed, full size in a new tab when clicked
+          const src = `/shot?name=${encodeURIComponent(e.image)}&token=${encodeURIComponent(TOKEN)}`;
+          const a = document.createElement("a"); a.href = src; a.target = "_blank"; a.rel = "noopener";
+          a.innerHTML = `<img class="shot" loading="lazy" alt="Screenshot" src="${src}">`;
+          document.getElementById("feed").lastElementChild?.appendChild(a);
+        }
+        if (e.file) {   // a file Jarvis sent you: download it from here too
+          const a = document.createElement("a"); a.className = "sent-file"; a.textContent = `⬇ Download ${e.file_label || "file"}`;
+          a.href = `/sent?name=${encodeURIComponent(e.file)}&token=${encodeURIComponent(TOKEN)}`;
+          a.addEventListener("click", ev => ev.stopPropagation());
+          document.getElementById("feed").lastElementChild?.appendChild(a);
+        }
+      }
       break;
     case "theme": if (e.theme !== themeKey) applyTheme(e.theme, false); break;
     case "cleared":   // finished agents taken off the team

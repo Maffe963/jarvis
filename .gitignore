@@ -38,3 +38,5 @@ memory/search.db*
 memory/attention.json*
 memory/health.json*
 memory/mic.json
+memory/screenshots/
+memory/sent/

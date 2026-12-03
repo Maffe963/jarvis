@@ -596,6 +596,36 @@ def flight_scan() -> None:
           and "/air/orders" not in open(flights.__file__, encoding="utf-8").read()
           and "/payments" not in open(flights.__file__, encoding="utf-8").read())
 
+def dashboard_screenshots() -> None:
+    from dashboard import server
+    from team import events
+
+    real_dir, server.SHOTS_DIR = server.SHOTS_DIR, os.path.join(TMP, "shots")
+    seen = []
+    real_emit, events.emit = events.emit, lambda kind, **kw: seen.append((kind, kw))
+    try:
+        for _ in range(server.KEEP_SHOTS + 3):
+            server.share_screenshot(b"\xff\xd8fake", "📸 Your screen right now.")
+        kept = os.listdir(server.SHOTS_DIR)
+        check("a screenshot goes to the dashboard's feed", seen and seen[-1][1].get("image") in kept)
+        check("only the newest screenshots are kept", len(kept) == server.KEEP_SHOTS)
+        check("the screenshot address can't reach other files",
+              not server.SHOT_NAME.match("../.env") and not server.SHOT_NAME.match("shot-1.jpg/../../x"))
+        real_sent, server.SENT_DIR = server.SENT_DIR, os.path.join(TMP, "sent")
+        try:
+            doc = os.path.join(TMP, "Résumé 2026.pdf")
+            with open(doc, "wb") as f:
+                f.write(b"%PDF-1.4 test")
+            check("a file sent to the phone can be downloaded from the dashboard too",
+                  server.share_file(doc) and seen[-1][1].get("file") in os.listdir(server.SENT_DIR))
+            check("the download address can't reach other files", not server.SENT_NAME.match("../../.env"))
+        finally:
+            server.SENT_DIR = real_sent
+        check("the dashboard knows Telegram's commands", "/screenshot" in server._slash("/help")
+              and "don't know" in server._slash("/nonsense"))
+    finally:
+        server.SHOTS_DIR, events.emit = real_dir, real_emit
+
 if __name__ == "__main__":
     os.environ.pop("JARVIS_QUIET_HOURS", None)
     for name, run in [("Imports", imports), ("Speaker", speaker), ("Keepalive", keepalive),
@@ -603,7 +633,8 @@ if __name__ == "__main__":
                       ("Health check", health), ("Memory", memory), ("Renaming", renaming),
                       ("Spending ledger", spending_ledger), ("Claude Code crash", claude_code_crash),
                       ("Documents, prices, downloads", documents_prices_downloads),
-                      ("Travel and safety", travel_and_safety), ("Flight scan", flight_scan)]:
+                      ("Travel and safety", travel_and_safety), ("Flight scan", flight_scan),
+                      ("Dashboard screenshots", dashboard_screenshots)]:
         section(name, run)
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n{'All checks passed.' if not failures else f'{len(failures)} failed: ' + '; '.join(failures)}", flush=True)

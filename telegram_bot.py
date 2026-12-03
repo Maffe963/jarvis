@@ -43,7 +43,7 @@ HELP = ("Message me like you'd talk to Jarvis (text or a voice note), e.g. \"ope
         "After each task I send what actually happened and, if the screen changed, a screenshot.\n\n"
         "Your agents write to you here too. Swipe-reply to an agent's message to answer it, tap Yes/No on its "
         "approvals, or just ask me (\"tell the Trade Analyst I'm off Friday\").\n\n"
-        "/stop - stop what I'm doing\n/screenshot - see your screen (add left, right, main or all)\n"
+        "/stop - stop what I'm doing\n/screenshot - see your screen (add left, right, main, all, or an app like spotify)\n"
         "/voice off - stop listening for 'hey Jarvis' (/voice on to turn it back on)\n"
         "/status - CPU, memory and open apps\n/health - check that everything I need works\n"
         "/dashboard - a link to the agent dashboard\n"
@@ -57,7 +57,7 @@ COMMANDS = [
     ("off", "Turn Jarvis off on the PC"),
     ("restart", "Restart Jarvis (add team or all)"),
     ("stop", "Stop what Jarvis is doing"),
-    ("screenshot", "See your screen (add left, right, main or all)"),
+    ("screenshot", "See your screen (add left, right, main, all, or an app)"),
     ("voice", "Voice activation: /voice on or /voice off"),
     ("status", "CPU, memory and open apps"),
     ("health", "Check that everything Jarvis needs works"),
@@ -625,22 +625,22 @@ class PhoneJarvis:
         finally:
             self._answers.pop(key, None)
 
-    def _send_screenshot(self, monitor: str, caption: str) -> None:
-        import base64
+    def _send_screenshot(self, target: str, caption: str) -> None:
+        """/screenshot [left|right|main|all|an app's name]: to this chat, and the dashboard's feed too."""
+        from tools import phone
 
-        from tools import desktop
-
-        blocks = desktop.look_at_screen(all_monitors=monitor.lower() == "all",
-                                        monitor="" if monitor.lower() in ("", "all") else monitor)
-        image = next((b for b in blocks if b["type"] == "image"), None)
-        if not image:
-            self.send(blocks[0].get("text", "Couldn't take a screenshot."))
+        jpeg, what = phone.capture(target)
+        if jpeg is None:
+            self.send(what)
             return
         try:
-            self.api.send_photo(self.chat_id, base64.b64decode(image["source"]["data"]), caption)
+            self.api.send_photo(self.chat_id, jpeg, caption)
         except Exception as e:
             self.send(f"Couldn't send the screenshot: {e}")
+        from dashboard import server
 
+        if server._server is not None:
+            server.share_screenshot(jpeg, f"📸 {caption}")
 
 active: PhoneJarvis | None = None  # the running bot, so tools can send things to the phone
 
