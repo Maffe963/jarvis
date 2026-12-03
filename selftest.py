@@ -565,6 +565,13 @@ def flight_scan() -> None:
     ok, _ = flights.check_connections([seg("JFK", "ATL", "2027-08-01T08:00:00", "2027-08-01T10:00:00"),
                                        seg("ATL", "LAX", "2027-08-01T10:40:00", "2027-08-01T12:30:00")])
     check("a 40-minute connection is too tight", not ok)
+    label = ("From 590 US dollars. 1 stop flight with Aer Lingus. Leaves Heathrow Airport at 9:10 AM on Saturday, "
+             "August 9 and arrives at John F. Kennedy International Airport at 3:20 PM on Saturday, August 9. Total "
+             "duration 11 hr 10 min. Layover (1 of 1) is a 1 hr 35 min layover at Dublin Airport in Dublin. Select flight")
+    f = flights.parse_flight(label)
+    check("a Google Flights result is read (airline, times, stops, price)", f and f["airline"] == "Aer Lingus"
+          and f["depart"] == "9:10a" and f["stops"] == 1 and f["price"] == 590 and f["via"] == "Dublin")
+    check("a too-tight connection on Google Flights is left out", flights.parse_flight(label.replace("1 hr 35 min", "45 min")) is None)
     check("calendar prices read from the day's text or its label",
           flights._cell_price("12\n$712") == 712 and flights._cell_price("Friday, August 1, 1,040 US dollars") == 1040
           and flights._cell_price("12") is None)
