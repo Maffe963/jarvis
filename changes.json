@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-12-03",
+      "title": "Jarvis's own replies are tidy too",
+      "detail": "When Jarvis answers in the dashboard or on Telegram (anything you read rather than hear), he now uses the same layout as the agents: the answer first, short sections with an emoji heading, options as numbered boxes with 🛫/🛬 lines, and a pick. Passing on Turk's flights keeps Turk's layout instead of turning it into sentences. Stray **bold** and bullets show properly in the dashboard instead of as symbols."
+    },
+    {
+      "date": "2026-12-03",
       "title": "Turk finds the flight back too",
       "detail": "For a round trip, Turk now finds the actual flights both ways on one round-trip ticket: like you would on Google Flights, he opens the round-trip search, clicks the best outbound flights, and reads the return flights each one offers, with the round-trip price for that pair. Every option shows a 🛫 and a 🛬 line with times, stops and length. Test it on the PC: .venv\\\\Scripts\\\\python.exe -m team.flights trip NYC LON 2027-08-02 2027-08-09"
     },

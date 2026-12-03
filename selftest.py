@@ -543,6 +543,12 @@ def travel_and_safety() -> None:
 
     check("agents are told how to lay out messages", "one item per" in agents.STYLE)
     check("agents are told how to lay out lists of options", "⭐ Pick" in agents.STYLE)
+    with open(os.path.join(ROOT, "brain.py"), encoding="utf-8") as f:
+        brain_text = f.read()
+    with open(os.path.join(ROOT, "dashboard", "server.py"), encoding="utf-8") as f:
+        dash_text = f.read()
+    check("Jarvis lays out what's read on a screen like the agents do",
+          "READ_LAYOUT" in brain_text and "READ_LAYOUT" in dash_text)
     with open(os.path.join(ROOT, "agents", "turk.json"), encoding="utf-8") as f:
         check("Turk has its tidy travel layout", "BEST PICK" in json.load(f)["Turk"]["instructions"])
     from team import telegram_team

@@ -79,6 +79,17 @@ BACKEND = os.environ.get("JARVIS_BACKEND", "api").strip().lower()
 SUBSCRIPTION_HISTORY_TURNS = 12
 
 
+# When Jarvis's reply is read on a screen (the dashboard, Telegram) rather than spoken: the same layout as the agents'
+# (team/agents.py STYLE), so passing on an agent's flight list doesn't turn it back into a wall of text.
+READ_LAYOUT = ("Your reply is read on a screen, not spoken. Lay it out for a phone: the answer first; short sections, "
+               "each starting with an emoji and a few words in capitals (e.g. \"🛫 FEB 3 · JFK → MCO\"); one item "
+               "per line; a blank line between sections. Options to choose from (flights, places to stay, products) "
+               "are numbered blocks, best first, a blank line between them: \"1️⃣ Delta · Feb 3 – 5\", then "
+               "\"🛫 JFK 5:00p → MCO 8:08p · nonstop\", \"🛬 MCO 3:47p → JFK 6:31p · nonstop\", \"💵 $287 round "
+               "trip\", \"🔗 link\", and after them \"⭐ Pick: #1, why\". When you pass on an agent's list, keep its "
+               "layout rather than rewriting it as sentences. No ** or # (they show as symbols); no filler.")
+
+
 class BackendError(Exception):
     """A failure with a message fit to say to the user. `retry`: a hiccup (a stall, Claude Code exiting) that's
     worth another go, unlike signing in or the usage limit."""

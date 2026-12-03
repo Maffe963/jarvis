@@ -35,9 +35,13 @@ PROBLEM_WORDS = ("couldn't", "could not", "can't", "cannot", "don't know", "tool
                  "declined", "isn't", "not found", "no such", "error", "refused", "stopped after", "no open",
                  "no installed", "no running", "no window", "no folder", "nothing matching", "nothing at",
                  "not set up", "still open", "no voice", "no reminder", "no contact", "no email", "interrupted")
-PHONE_NOTE = ("[Sent from the user's phone via Telegram, so your reply is read, not spoken: plain text, no "
-              "markdown, though a short list or a link is fine. They may be away from the PC, so say clearly "
-              "what happened.]\n")
+
+
+def _phone_note() -> str:
+    from brain import READ_LAYOUT
+
+    return (f"[Sent from the user's phone via Telegram. {READ_LAYOUT} They may be away from the PC, so say clearly "
+            "what happened.]\n")
 HELP = ("Message me like you'd talk to Jarvis (text or a voice note), e.g. \"open Spotify on my left screen\" "
         "or \"what are my top jobs?\".\n\n"
         "After each task I send what actually happened and, if the screen changed, a screenshot.\n\n"
@@ -571,7 +575,7 @@ class PhoneJarvis:
         live = LiveReply(self)
         try:
             actions: list[str] = []
-            self.history, reply = self.respond(self.history, PHONE_NOTE + text, self._ask, self.send_later,
+            self.history, reply = self.respond(self.history, _phone_note() + text, self._ask, self.send_later,
                                                history_file=HISTORY_FILE, actions_out=actions, on_text=live, via="telegram")
         except Exception:
             if live.finish():
