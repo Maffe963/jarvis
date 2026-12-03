@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-12-03",
+      "title": "Round trips: three options, not one",
+      "detail": "The round-trip search now gives up to three outbound choices, each with its return flights, instead of stopping after the first."
+    },
+    {
+      "date": "2026-12-03",
       "title": "Turk finds the flight back too",
       "detail": "For a round trip, Turk now finds the actual flights both ways on one round-trip ticket: like you would on Google Flights, he opens the round-trip search, clicks the best outbound flights, and reads the return flights each one offers, with the round-trip price for that pair. Every option shows a 🛫 and a 🛬 line with times, stops and length. Test it on the PC: .venv\\\\Scripts\\\\python.exe -m team.flights trip NYC LON 2027-08-02 2027-08-09"
     },
