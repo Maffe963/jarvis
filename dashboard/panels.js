@@ -3,7 +3,8 @@
 // esc() and openDrawer(). Four tabs; each shows one or more parts, and each part is fetched from /insights when
 // shown and refreshed at its own pace while it stays open.
 (() => {
-  const VIEWS = [["feed", "Now"], ["agents", "Agents"], ["usage", "Usage"], ["system", "System"]];
+  const VIEWS = [["chat", "Chat"], ["feed", "Now"], ["agents", "Agents"], ["usage", "Usage"], ["system", "System"]];
+  const OWN = ["feed", "chat"];   // views that draw themselves (the feed here, the chat in chat.js), not from PARTS
   const PARTS = { agents: ["board", "tasks", "projects", "sessions"], usage: ["usage"], system: ["system", "memory", "changes"] };
   const TITLES = { board: "What everyone's doing", tasks: "Tasks", projects: "Projects", sessions: "Claude Code sessions",
                    system: "PC", memory: "Memory", changes: "Changes" };
@@ -256,7 +257,7 @@
   }
   async function load() {
     clearTimeout(timer);
-    if (view === "feed") return;
+    if (OWN.includes(view)) return;
     const shown = view, parts = PARTS[shown], now = Date.now();
     const paint = () => {   // what's arrived so far; a slow part (Sessions scans every process) doesn't hold up the rest
       if (shown !== view) return;
@@ -285,11 +286,13 @@
   }
   function show(next) {
     view = OLD[next] || next;
-    if (view !== "feed") for (const p of PARTS[view]) delete cache[p];   // opening a tab always shows fresh data
+    if (!OWN.includes(view)) for (const p of PARTS[view]) delete cache[p];   // opening a tab always shows fresh data
     try { localStorage.setItem("jarvis-view", view); } catch (e) {}
-    aside.classList.toggle("panel", view !== "feed");
-    aside.classList.toggle("big", wide && view !== "feed");
-    if (view !== "feed") panel.innerHTML = '<div class="none">Loading…</div>';
+    aside.classList.toggle("panel", !OWN.includes(view));
+    aside.classList.toggle("chat", view === "chat");
+    aside.classList.toggle("big", wide && !OWN.includes(view));
+    if (!OWN.includes(view)) panel.innerHTML = '<div class="none">Loading…</div>';
+    window.dispatchEvent(new CustomEvent("jarvis-view", { detail: view }));
     renderNav(); load();
     window.dispatchEvent(new Event("resize"));   // the map's width may have changed
   }
@@ -348,7 +351,7 @@
   document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
   document.addEventListener("keydown", ev => {   // shift + 1-4 picks a view
     if (ev.target.tagName === "INPUT" || !ev.shiftKey) return;
-    const i = "!@#$".indexOf(ev.key);
+    const i = "!@#$%".indexOf(ev.key);
     if (i >= 0 && VIEWS[i]) { ev.preventDefault(); show(VIEWS[i][0]); }
   });
 
@@ -371,9 +374,13 @@
     setTimeout(updateChip, 60000);
   }
 
-  try { wide = localStorage.getItem("jarvis-panel-wide") === "1"; view = localStorage.getItem("jarvis-view") || "feed"; } catch (e) {}
+  try {
+    wide = localStorage.getItem("jarvis-panel-wide") === "1"; view = localStorage.getItem("jarvis-view") || "chat";
+    if (!localStorage.getItem("jarvis-chat-intro")) { view = "chat"; localStorage.setItem("jarvis-chat-intro", "1"); }  // the chat is new: show it once
+  } catch (e) {}
   view = OLD[view] || view;   // a tab saved before the tabs were merged
-  if (!VIEWS.some(([k]) => k === view)) view = "feed";
+  if (!VIEWS.some(([k]) => k === view)) view = "chat";
+  window.jarvisShowView = show;
   show(view);
   updateChip();
 })();

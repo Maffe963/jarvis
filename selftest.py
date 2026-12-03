@@ -621,6 +621,8 @@ def dashboard_screenshots() -> None:
             check("the download address can't reach other files", not server.SENT_NAME.match("../../.env"))
         finally:
             server.SENT_DIR = real_sent
+        check("the dashboard serves the chat panel", "/chat.js" in server.STATIC
+              and os.path.exists(os.path.join(ROOT, "dashboard", "chat.js")))
         check("the dashboard knows Telegram's commands", "/screenshot" in server._slash("/help")
               and "don't know" in server._slash("/nonsense"))
     finally:

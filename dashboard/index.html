@@ -270,6 +270,40 @@
   #view-feed { display: flex; flex-direction: column; min-height: 0; flex: 1; }
   #panel { flex: 1; overflow-y: auto; padding: 4px 12px 16px; display: none; color: var(--text); }
   aside.panel #panel { display: block; } aside.panel #view-feed { display: none; }
+  #chat { display: none; flex: 1; min-height: 0; flex-direction: column; }
+  aside.chat #chat { display: flex; } aside.chat #view-feed, aside.chat #approvals { display: none; }
+  #chat-threads { display: flex; gap: 6px; padding: 8px 10px; overflow-x: auto; flex: none; border-bottom: var(--border); scrollbar-width: thin; }
+  #chat-threads button { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 14px;
+    border: var(--border); background: var(--item-bg); color: var(--item-text); font: 600 12px var(--font); cursor: pointer; }
+  #chat-threads button.on { background: var(--accent); color: var(--accent-text); }
+  #chat-threads .n { padding: 0 6px; border-radius: 8px; background: var(--bad, #e5484d); color: #fff; font-size: 10px; }
+  #chat-head { padding: 8px 12px; flex: none; color: var(--text); border-bottom: var(--border); font-size: 13px; }
+  #chat-head .meta, .c-meta { color: var(--muted); font-size: 11px; }
+  #chat-log { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .c-msg { max-width: 88%; align-self: flex-start; padding: 8px 11px; border-radius: 14px 14px 14px 4px; background: var(--item-bg);
+    color: var(--item-text); font-size: 13.5px; line-height: 1.45; box-shadow: var(--item-shadow); word-wrap: break-word; }
+  .c-msg .c-text { white-space: pre-line; }
+  .c-msg.c-mine { align-self: flex-end; border-radius: 14px 14px 4px 14px; background: var(--accent); color: var(--accent-text); }
+  .c-msg.c-mine a { color: inherit; }
+  .c-msg.c-ask { border-left: 3px solid var(--bad, #e5484d); } .c-msg.c-result { border-left: 3px solid var(--good, #30a46c); }
+  .c-msg .card-block { margin: 6px 0; padding: 6px 9px; border-left: 3px solid var(--accent); border-radius: 6px;
+    background: color-mix(in srgb, var(--accent) 10%, transparent); white-space: pre-line; }
+  .c-msg img.shot { display: block; max-width: 100%; margin-top: 6px; border-radius: 8px; }
+  .c-msg .sent-file { display: inline-block; margin-top: 6px; font-weight: 600; }
+  .c-msg a { color: var(--accent); }
+  .c-approval { border: 1px solid var(--bad, #e5484d); } .c-why { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .c-buttons { display: flex; gap: 8px; margin-top: 8px; } .c-buttons button { flex: 1; padding: 6px; border-radius: 8px; cursor: pointer; font-weight: 700; }
+  .c-answer { margin-top: 6px; font-weight: 700; }
+  .c-note { align-self: center; color: var(--muted); font-size: 12px; text-align: center; max-width: 90%; white-space: pre-line; }
+  .c-typing { display: flex; gap: 4px; padding: 12px 14px; }
+  .c-typing span { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: blink 1.2s infinite both; }
+  .c-typing span:nth-child(2) { animation-delay: .2s; } .c-typing span:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: .2; } 40% { opacity: 1; } }
+  #inbox { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; flex: none; border-bottom: var(--border);
+    background: color-mix(in srgb, var(--bad, #e5484d) 8%, transparent); }
+  #inbox[hidden] { display: none; }
+  #inbox button { padding: 4px 10px; border-radius: 12px; border: 1px solid var(--bad, #e5484d); background: var(--item-bg);
+    color: var(--item-text); font: 600 12px var(--font); cursor: pointer; }
   #panel h3 { margin: 14px 2px 6px; font: var(--section-font); letter-spacing: .12em; color: var(--muted); display: flex; gap: 2px 8px; align-items: baseline; flex-wrap: wrap; }
   #panel h3 small { font: 600 11px var(--font); letter-spacing: 0; text-transform: none; opacity: .8; margin-left: auto; }
   #panel .card { padding: 9px 11px; margin: 6px 0; border-radius: var(--item-radius); background: var(--item-bg); color: var(--item-text);
@@ -652,8 +686,10 @@
   </section>
   <aside>
     <div id="grip" title="Drag to resize · double-click to reset"></div>
+    <div id="inbox" hidden></div>
     <nav id="views"></nav>
     <div id="approvals"></div>
+    <div id="chat"><div id="chat-threads"></div><div id="chat-head"></div><div id="chat-log"></div></div>
     <div id="view-feed">
       <details id="made" hidden><summary>MADE BY YOUR TEAM <span id="made-count"></span></summary><div id="made-list"></div></details>
       <h2 id="feed-title">ACTIVITY</h2>
@@ -891,7 +927,7 @@ const THEMES = {
         el("path", { d: `M${Math.cos(rad) * (r + 16)} ${Math.sin(rad) * (r + 16)} l${Math.cos(rad + 1.2) * 8} ${Math.sin(rad + 1.2) * 8}`,
                      stroke: color, "stroke-width": 2 }, g);
       }
-      const label = kind === "agent" ? info.name.toUpperCase() : kind === "jarvis" ? "J.A.R.V.I.S." : "OPERATOR";
+      const label = kind === "agent" ? info.name.toUpperCase() : kind === "jarvis" ? "J.A.R.V.I.S." : T.words.user.toUpperCase();
       txt(g, label, { y: r + 30, class: "label" });
       return r + 8;
     },
@@ -1427,8 +1463,10 @@ function approvalCard(e) {
 
 // ---------- events ----------
 const seen = new Set();
+window.jarvisLog = [];   // every event, for the chat panel (chat.js), which may load after the first ones
 function handle(e) {
   if (seen.has(e.id)) return; seen.add(e.id);
+  window.jarvisLog.push(e); window.dispatchEvent(new CustomEvent("jarvis-event", { detail: e }));
   const t = clock(e.time);
   switch (e.type) {
     case "agent":
@@ -1505,6 +1543,7 @@ function connect() {
   source.onerror = () => { conn.className = "chip"; conn.innerHTML = '<span class="dot"></span>reconnecting'; };
 }
 fetch(`/state?token=${encodeURIComponent(TOKEN)}`).then(r => r.json()).then(state => {
+  if (state.user_name) for (const theme of Object.values(THEMES)) theme.words.user = state.user_name;   // JARVIS_USER_NAME
   document.getElementById("max").textContent = state.max_agents;
   const picker = document.getElementById("themes");
   for (const [key, label] of Object.entries(state.themes)) {
@@ -1724,7 +1763,10 @@ async function sendCommand() {
     note = `\n[The user attached ${saved.length === 1 ? "a file" : saved.length + " files"} in the dashboard, saved at: ` +
            saved.map(f => f.path).join("; ") + "]";
   }
-  api("/command", { text: (text || (saved.length > 1 ? "I've attached some files." : "I've attached a file.")) + note });
+  const body = (text || (saved.length > 1 ? "I've attached some files." : "I've attached a file.")) + note;
+  const agent = window.jarvisChatTarget?.();   // the chat panel has an agent's conversation open: it goes to that agent
+  if (agent) { api("/message", { agent, text: body }); window.jarvisChatSent?.(agent, body); }
+  else { api("/command", { text: body }); window.jarvisChatSent?.("jarvis", body); }
 }
 // drop files anywhere: into the agent's drawer if it's open and they land on it, otherwise for Jarvis
 let dragDepth = 0;
@@ -1742,6 +1784,6 @@ document.getElementById("send").onclick = sendCommand;
 cmd.addEventListener("keydown", e => { if (e.key === "Enter") sendCommand(); });
 window.addEventListener("resize", render);
 </script>
-<script>{ const s = document.createElement("script"); s.src = `/panels.js?token=${encodeURIComponent(TOKEN)}`; document.body.appendChild(s); }</script>
+<script>for (const f of ["panels", "chat"]) { const s = document.createElement("script"); s.src = `/${f}.js?token=${encodeURIComponent(TOKEN)}`; document.body.appendChild(s); }</script>
 </body>
 </html>
