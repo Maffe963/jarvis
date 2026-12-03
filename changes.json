@@ -42,6 +42,11 @@
       "detail": "The dashboard's command box takes the same commands as Telegram (/screenshot, /stop, /voice, /status, /health, /restart, /off, /help), screenshots show up in its feed (click for full size), files Jarvis sends you can be downloaded there too, and reminders, timers and other announcements appear in it. Screenshots can be all screens, one monitor, one app's window, or one Chrome tab: \"send me a screenshot of the YouTube tab\", or /screenshot tradingview. The window or tab is brought to the front first so nothing covers it."
     },
     {
+      "date": "2026-12-03",
+      "title": "Round trips: three options, not one",
+      "detail": "The round-trip search now gives up to three outbound choices, each with its return flights, instead of stopping after the first."
+    },
+    {
       "date": "2026-12-02",
       "title": "Every list of options looks like the flights",
       "detail": "Airbnbs, hotels, jobs, products, recipes: any list an agent sends is now 3 to 5 numbered boxes, best first, each with only the deciding facts (price, where, rating) and a link, then a one-line pick. Turk's stays show the total price with all fees, and for ski trips how far it is from the lifts."
