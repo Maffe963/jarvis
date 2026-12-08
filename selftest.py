@@ -547,6 +547,23 @@ def travel_and_safety() -> None:
         brain_text = f.read()
     with open(os.path.join(ROOT, "dashboard", "server.py"), encoding="utf-8") as f:
         dash_text = f.read()
+    import launcher
+
+    real_running, real_sleep, real_log = launcher.jarvis_running, launcher.time.sleep, launcher._log
+    noted = []
+    class FlakyTelegram:
+        def call(self, method, **kw):
+            if len(noted) < 2:
+                raise OSError("network down")
+            raise SystemExit  # stop the loop once it has kept going twice
+    launcher.jarvis_running, launcher.time.sleep, launcher._log = (lambda: False), (lambda s: None), noted.append
+    try:
+        launcher._serve(FlakyTelegram(), 1)
+    except SystemExit:
+        pass
+    finally:
+        launcher.jarvis_running, launcher.time.sleep, launcher._log = real_running, real_sleep, real_log
+    check("the launcher keeps listening after a network or Telegram error", len(noted) == 2)
     from tools import quiet
 
     check("background helpers open with no window; apps you open still show",

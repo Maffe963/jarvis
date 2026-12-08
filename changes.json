@@ -2,6 +2,11 @@
   "_about": "What's changed in Jarvis and what's planned, shown in the dashboard's Changes tab and the 9am morning report. Update it with every change: add to 'done' (newest first) and move or add items in 'planned'.",
   "done": [
     {
+      "date": "2026-12-08",
+      "title": "/on keeps working",
+      "detail": "The launcher (what answers /on while Jarvis is off) used to stop for good after a network blip or a Telegram hiccup, so /on went unanswered until you next signed in to Windows. Now it waits and carries on, and notes what happened in memory/launcher.log."
+    },
+    {
       "date": "2026-12-03",
       "title": "No more pop-up command windows",
       "detail": "The programs Jarvis and the agents run in the background (Claude Code, git, PowerShell, ffmpeg, Tailscale...) no longer open cmd or PowerShell windows. Apps Jarvis opens for you still appear as usual."
