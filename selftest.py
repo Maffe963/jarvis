@@ -712,6 +712,16 @@ def tradelog_import() -> None:
           len(new_prefs["dayNotes"]) == 1 and "No trades" in new_prefs["dayNotes"][0]["note"]
           and len(new_trades) == 3 and not nt.plan([entry, no_trade], new_trades, new_prefs)["updates"])
     check("Frank reads TradeLog's day notes", standing._day_notes(new_prefs).get("2026-12-03", "").startswith("chop"))
+    tag_fields = [{"id": "tradeMgmt", "name": "Trade management", "type": "select",
+                   "options": ["Full target", "Moved to BE", "Scaled out", "Hit it"]}]
+    tag_trades = [{"id": "t1", "fields": {"tradeMgmt": "Moved to BE"}}, {"id": "t2", "fields": {"tradeMgmt": "Hit it"}}]
+    notion_tags = {"Trade Management": ["Trailed Stop", "Full Target", "Stopped BE"], "Fomo?": []}
+    f2, t2, _ = nt.align_tags(tag_fields, tag_trades, notion_tags)
+    mgmt = f2[0]["options"]
+    check("TradeLog's tags are made Notion's, renaming the ones on trades and keeping ones still in use",
+          mgmt == ["Trailed Stop", "Full Target", "Stopped BE", "Hit it"] and t2[0]["fields"]["tradeMgmt"] == "Stopped BE"
+          and t2[1]["fields"]["tradeMgmt"] == "Hit it" and any(f["name"] == "Fomo?" and f["type"] == "yesno" for f in f2)
+          and nt.align_tags(f2, t2, notion_tags)[:2] == (f2, t2) and tag_fields[0]["options"][0] == "Full target")
 
 
 if __name__ == "__main__":

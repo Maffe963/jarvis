@@ -13,6 +13,8 @@ Signs in to TradeLog as the user with the TRADELOG_* settings in .env (the same 
   out. Options TradeLog has that Notion never uses are listed too.
 - A Notion trade with no matching TradeLog trade is listed, not added (it has no prices or P&L).
 - A "No Trades Taken" day becomes a TradeLog day note (added to that day's note if there is one).
+- First, TradeLog's tag lists are made the same as Notion's (spelling, order, and the Notion columns it had no
+  field for); tags already on trades are renamed to match. A TradeLog-only tag a trade still uses is kept.
 - Running it again skips what it already did.
 """
 import json
@@ -176,6 +178,63 @@ def field_value(field: dict, column: str, value, trade: dict | None):
             if missing else None
         return (kept or None), miss
     return None, f"{column}: TradeLog field type {kind} not handled"
+
+
+# ---------- tags ----------
+
+# Notion columns TradeLog had no field for, with the ids TradeLog's own defaults give them.
+NEW_FIELDS = {"Resweep?": ("resweep", "yesno"), "HTF LRL?": ("htfLrl", "yesno"), "LTF LRL?": ("ltfLrl", "yesno"),
+              "PO3": ("po3", "select"), "Good BE?": ("goodBe", "select"), "Fomo?": ("fomo", "yesno"),
+              "Hesitated?": ("hesitated", "yesno"), "Revenge Trade?": ("revenge", "yesno"),
+              "Win the day psych wise?": ("psychWin", "yesno")}
+# TradeLog's old names for a Notion tag (lower case -> Notion's spelling).
+ALIASES = {"Trade Management": {"moved to be": "Stopped BE", "partial + runner": "Partial"}}
+
+
+def align_tags(fields: list, trades: list, notion_options: dict) -> tuple[list, list, list]:
+    """TradeLog's tag lists made the same as Notion's: Notion's spelling and order, missing fields added, and the
+    tags already on trades renamed to match. A TradeLog-only tag stays (at the end) while a trade still uses it."""
+    fields = [dict(f, options=list(f.get("options") or [])) for f in fields]
+    report, renames = [], {}
+    for column, (fid, kind) in NEW_FIELDS.items():
+        if not _find_field(fields, column):
+            fields.append({"id": fid, "name": column, "type": kind, "options": list(notion_options.get(column, []))
+                           if kind != "yesno" else []})
+            report.append(f"added field {column}")
+    for column, notion in notion_options.items():
+        field = _find_field(fields, column)
+        if not field or field.get("type") not in ("select", "multi"):
+            continue
+        canon = {_norm(o): o for o in notion} | ALIASES.get(column, {})
+        used: dict = {}
+        for t in trades:
+            value = (t.get("fields") or {}).get(field["id"])
+            for v in value if isinstance(value, list) else [value]:
+                if v not in (None, ""):
+                    used[v] = used.get(v, 0) + 1
+        to = {v: canon[_norm(v)] for v in set(field["options"]) | set(used) if _norm(v) in canon and canon[_norm(v)] != v}
+        kept = [o for o in field["options"] if _norm(o) not in canon and used.get(o)]
+        dropped = [o for o in field["options"] if _norm(o) not in canon and not used.get(o)]
+        added = [o for o in notion if _norm(o) not in {_norm(x) for x in field["options"]} and o not in to.values()]
+        if to:
+            renames[field["id"]] = to
+            report.append(f"{field['name']}: renamed " + ", ".join(f'"{a}" → "{b}"' for a, b in to.items()))
+        if added:
+            report.append(f"{field['name']}: added " + ", ".join(added))
+        if dropped:
+            report.append(f"{field['name']}: removed " + ", ".join(dropped))
+        if kept:
+            report.append(f"{field['name']}: kept " + ", ".join(f'"{o}" (on {used[o]} trade(s), not in Notion)' for o in kept))
+        field["options"] = list(notion) + kept
+    if renames:
+        new_trades = []
+        for t in trades:
+            values = t.get("fields") or {}
+            changed = {fid: ([to.get(v, v) for v in values[fid]] if isinstance(values[fid], list) else to.get(values[fid], values[fid]))
+                       for fid, to in renames.items() if values.get(fid) not in (None, "", [])}
+            new_trades.append(dict(t, fields={**values, **changed}) if changed and changed != {k: values[k] for k in changed} else t)
+        trades = new_trades
+    return fields, trades, report
 
 
 # ---------- the plan ----------
@@ -370,19 +429,23 @@ def main(argv: list) -> None:
     trades, prefs = row.get("trades") or [], row.get("prefs") or {}
     if not prefs.get("fields"):
         sys.exit("TradeLog hasn't saved its journal fields yet: open TradeLog once, then run this again.")
-    p = plan(entries, trades, prefs, data.get("notion_options"))
+    fields, aligned, tag_report = align_tags(prefs["fields"], trades, data.get("notion_options") or {})
+    print("TradeLog tags → Notion's:\n" + ("\n".join(f"  • {r}" for r in tag_report) or "  already the same") + "\n")
+    tags_changed = fields != prefs["fields"] or aligned != trades
+    prefs_aligned = dict(prefs, fields=fields)
+    p = plan(entries, aligned, prefs_aligned, data.get("notion_options"))
     print(_report(p, entries))
     if "--apply" not in argv:
         print("\nDry run: nothing written. Close TradeLog in every browser tab, then run again with --apply.")
         return
-    if not p["updates"] and not p["notes"]:
+    if not p["updates"] and not p["notes"] and not tags_changed:
         print("\nNothing to write.")
         return
     os.makedirs(BACKUPS, exist_ok=True)
     backup = os.path.join(BACKUPS, f"tradelog-{time.strftime('%Y%m%d-%H%M%S')}.json")
     with open(backup, "w", encoding="utf-8") as f:
         json.dump({"trades": trades, "prefs": prefs}, f)
-    new_trades, new_prefs = build(trades, prefs, p)
+    new_trades, new_prefs = build(aligned, prefs_aligned, p)
     if len(new_trades) != len(trades):
         sys.exit("Refusing to write: the trade count would change.")
     _save(auth, new_trades, new_prefs, row["updated_at"])

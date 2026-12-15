@@ -597,6 +597,25 @@
 "5 min ITML",
 "3 min Gap",
 "15 min ITMH"
+],
+"Good BE?": [
+"Hit BE then ran to full tp",
+"Hit BE then ran to sl",
+"No opportunity",
+"Yes"
+],
+"PO3": [
+"9:30 am",
+"10:00",
+"9:45",
+"10:30",
+"7:15",
+"7:30",
+"8:15",
+"8:00",
+"9:30 pm",
+"10:15 pm",
+"10:30 pm"
 ]
 }
 }
