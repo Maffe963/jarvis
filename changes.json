@@ -2,6 +2,11 @@
   "_about": "What's changed in Jarvis and what's planned, shown in the dashboard's Changes tab and the 9am morning report. Update it with every change: add to 'done' (newest first) and move or add items in 'planned'.",
   "done": [
     {
+      "date": "2026-12-15",
+      "title": "Notion trades and tags into TradeLog",
+      "detail": "A one-off script (tools/notion_tradelog.py) first makes TradeLog's journal tags the same as your Notion Trading Journal's (same spelling and order, the Notion columns it was missing added, tags already on trades renamed to match), then copies your Notion entries from Nov 30 to Dec 11 onto the matching TradeLog trades: tags, narratives, RR, stop, rules, feelings and notes. It fills only empty fields and lists anything that doesn't match. No-trade days become day notes. Dry run by default, with a backup and --undo. Frank's TradeLog summary no longer breaks on TradeLog's day notes."
+    },
+    {
       "date": "2026-12-08",
       "title": "/on keeps working",
       "detail": "The launcher (what answers /on while Jarvis is off) used to stop for good after a network blip or a Telegram hiccup, so /on went unanswered until you next signed in to Windows. Now it waits and carries on, and notes what happened in memory/launcher.log."
@@ -14,12 +19,12 @@
     {
       "date": "2026-12-03",
       "title": "Jarvis's own replies are tidy too",
-      "detail": "When Jarvis answers in the dashboard or on Telegram (anything you read rather than hear), he now uses the same layout as the agents: the answer first, short sections with an emoji heading, options as numbered boxes with 🛫/🛬 lines, and a pick. Passing on Turk's flights keeps Turk's layout instead of turning it into sentences. Stray **bold** and bullets show properly in the dashboard instead of as symbols."
+      "detail": "When Jarvis answers in the dashboard or on Telegram (anything you read rather than hear), he now uses the same layout as the agents: the answer first, short sections with an emoji heading, options as numbered boxes with \ud83d\udeeb/\ud83d\udeec lines, and a pick. Passing on Turk's flights keeps Turk's layout instead of turning it into sentences. Stray **bold** and bullets show properly in the dashboard instead of as symbols."
     },
     {
       "date": "2026-12-03",
       "title": "Turk finds the flight back too",
-      "detail": "For a round trip, Turk now finds the actual flights both ways on one round-trip ticket: like you would on Google Flights, he opens the round-trip search, clicks the best outbound flights, and reads the return flights each one offers, with the round-trip price for that pair. Every option shows a 🛫 and a 🛬 line with times, stops and length. Test it on the PC: .venv\\\\Scripts\\\\python.exe -m team.flights trip NYC LON 2027-08-02 2027-08-09"
+      "detail": "For a round trip, Turk now finds the actual flights both ways on one round-trip ticket: like you would on Google Flights, he opens the round-trip search, clicks the best outbound flights, and reads the return flights each one offers, with the round-trip price for that pair. Every option shows a \ud83d\udeeb and a \ud83d\udeec line with times, stops and length. Test it on the PC: .venv\\\\Scripts\\\\python.exe -m team.flights trip NYC LON 2027-08-02 2027-08-09"
     },
     {
       "date": "2026-12-03",
@@ -39,7 +44,7 @@
     {
       "date": "2026-12-03",
       "title": "The dashboard as your main app",
-      "detail": "Install it as an app (Chrome: ⋮ > Cast, save and share > Install; phone: Add to Home Screen) for its own window and icon. Talk to Jarvis or an agent with the 🎙 button (transcribed on the PC; his answer is read out loud), turn on 🔔 pop-up notifications for answers, questions and approvals, 🔊 to hear every reply, and 🔍 to search everything you and the agents ever said. A Setup tab shows every connection green or red with its fix, saves keys to .env without opening Notepad, connects Spotify and Google, and restarts Jarvis. On a phone the dashboard is the chat, with the map one tap away."
+      "detail": "Install it as an app (Chrome: \u22ee > Cast, save and share > Install; phone: Add to Home Screen) for its own window and icon. Talk to Jarvis or an agent with the \ud83c\udf99 button (transcribed on the PC; his answer is read out loud), turn on \ud83d\udd14 pop-up notifications for answers, questions and approvals, \ud83d\udd0a to hear every reply, and \ud83d\udd0d to search everything you and the agents ever said. A Setup tab shows every connection green or red with its fix, saves keys to .env without opening Notepad, connects Spotify and Google, and restarts Jarvis. On a phone the dashboard is the chat, with the map one tap away."
     },
     {
       "date": "2026-12-03",
@@ -74,12 +79,12 @@
     {
       "date": "2026-12-01",
       "title": "Cleaner flight results from Turk",
-      "detail": "Flight searches now come back as a short list: route and date, then for each flight the airline, times, stops and length, the cash price, the best points price (✅ worth it, ⚠️ weak, or pay cash) and a link, with Turk's pick at the bottom. Ask for more (business class, how to book #1, more flights) and Turk adds it."
+      "detail": "Flight searches now come back as a short list: route and date, then for each flight the airline, times, stops and length, the cash price, the best points price (\u2705 worth it, \u26a0\ufe0f weak, or pay cash) and a link, with Turk's pick at the bottom. Ask for more (business class, how to book #1, more flights) and Turk adds it."
     },
     {
       "date": "2026-12-01",
       "title": "Detailed flight lists from Turk (travel)",
-      "detail": "Ask Turk for flights and it first checks which airlines have hubs at each end (and nearby airports), then you get a numbered list, best value first: times, stops and duration, the cash price for each cabin, the estimated points through every airline program your Chase and Amex points can reach, cents per point, a booking link, and which transfer to make. Points prices are estimates from the award charts (no paid service), so it reminds you to check the seat before transferring. Every points price is checked against what the points are worth (about 1.5¢ for Chase and Amex points, more for some programs): ✅ worth it, ⚠️ weak, or ❌ not worth it, with the most points it's worth paying."
+      "detail": "Ask Turk for flights and it first checks which airlines have hubs at each end (and nearby airports), then you get a numbered list, best value first: times, stops and duration, the cash price for each cabin, the estimated points through every airline program your Chase and Amex points can reach, cents per point, a booking link, and which transfer to make. Points prices are estimates from the award charts (no paid service), so it reminds you to check the seat before transferring. Every points price is checked against what the points are worth (about 1.5\u00a2 for Chase and Amex points, more for some programs): \u2705 worth it, \u26a0\ufe0f weak, or \u274c not worth it, with the most points it's worth paying."
     },
     {
       "date": "2026-12-01",
@@ -149,7 +154,7 @@
     {
       "date": "2026-10-28",
       "title": "Approval cards say what, why and what happens next",
-      "detail": "When an agent needs your OK, the card now starts with one short line (\"Saul wants to: Send an email to Mom…\", which is what your phone's notification shows), then says exactly what it would do, why (the job it's on), and what happens if you don't answer. A labelled password or API key is hidden; Details shows the original."
+      "detail": "When an agent needs your OK, the card now starts with one short line (\"Saul wants to: Send an email to Mom\u2026\", which is what your phone's notification shows), then says exactly what it would do, why (the job it's on), and what happens if you don't answer. A labelled password or API key is hidden; Details shows the original."
     },
     {
       "date": "2026-10-28",
@@ -164,7 +169,7 @@
     {
       "date": "2026-10-26",
       "title": "Agents show their job, what they're doing, and what's coming",
-      "detail": "On the dashboard map each agent now wears a badge for its job in its own colour (🍳 Chef, 📈 Trade Analyst, 🎯 Job Hunter, ✈️ Travel Planner, 🎬 Video Editor and so on) in every theme. While one works its badge pulses and a speech bubble above its name shows what it's doing right now; idle ones dim a little. Along the bottom of the map a timeline shows the next 24 hours of scheduled jobs as badges sliding towards \"now\", and a job lights up when it starts. Hover a badge on the timeline to see what it'll do."
+      "detail": "On the dashboard map each agent now wears a badge for its job in its own colour (\ud83c\udf73 Chef, \ud83d\udcc8 Trade Analyst, \ud83c\udfaf Job Hunter, \u2708\ufe0f Travel Planner, \ud83c\udfac Video Editor and so on) in every theme. While one works its badge pulses and a speech bubble above its name shows what it's doing right now; idle ones dim a little. Along the bottom of the map a timeline shows the next 24 hours of scheduled jobs as badges sliding towards \"now\", and a job lights up when it starts. Hover a badge on the timeline to see what it'll do."
     },
     {
       "date": "2026-10-26",
