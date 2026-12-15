@@ -7,6 +7,11 @@
       "detail": "A one-off script (tools/notion_tradelog.py) first makes TradeLog's journal tags the same as your Notion Trading Journal's (same spelling and order, the Notion columns it was missing added, tags already on trades renamed to match), then copies your Notion entries from Nov 30 to Dec 11 onto the matching TradeLog trades: tags, narratives, RR, stop, rules, feelings and notes. It fills only empty fields and lists anything that doesn't match. No-trade days become day notes. Dry run by default, with a backup and --undo. Frank's TradeLog summary no longer breaks on TradeLog's day notes."
     },
     {
+      "date": "2026-12-08",
+      "title": "/on keeps working",
+      "detail": "The launcher (what answers /on while Jarvis is off) used to stop for good after a network blip or a Telegram hiccup, so /on went unanswered until you next signed in to Windows. Now it waits and carries on, and notes what happened in memory/launcher.log."
+    },
+    {
       "date": "2026-12-03",
       "title": "No more pop-up command windows",
       "detail": "The programs Jarvis and the agents run in the background (Claude Code, git, PowerShell, ffmpeg, Tailscale...) no longer open cmd or PowerShell windows. Apps Jarvis opens for you still appear as usual."
