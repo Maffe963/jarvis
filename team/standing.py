@@ -429,6 +429,20 @@ def _counted(trades: list, prefs: dict, since: str, until: str) -> list:
                   key=lambda t: (t.get("dateISO", ""), _minutes(t) or 0, str(t.get("id", ""))))
 
 
+def _day_notes(prefs: dict) -> dict:
+    """TradeLog day notes by date. TradeLog keeps them as a list of {date, reason, note}."""
+    raw = prefs.get("dayNotes") or []
+    if isinstance(raw, dict):
+        return {d: str(v) for d, v in raw.items() if v}
+    out: dict = {}
+    for n in raw:
+        if isinstance(n, dict) and n.get("date"):
+            text = " ".join(x for x in (n.get("reason") and f"[{n['reason']}]", n.get("note")) if x)
+            if text:
+                out[n["date"]] = (out.get(n["date"], "") + " " + text).strip()
+    return out
+
+
 def _minutes(t: dict) -> int | None:
     """Minutes after midnight the trade was entered (from '09:41', '2026-05-01T09:41:00' or '9:41 AM')."""
     found = re.search(r"(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)?", str(t.get("entryTime", "")), re.IGNORECASE)
@@ -501,8 +515,8 @@ def _tradelog_tools(agent) -> dict:
                  _breakdown(ts, lambda t: t.get("rating"), "your rating")]
         for fid, name in fields.items():
             parts.append(_breakdown(ts, lambda t, fid=fid: (t.get("fields") or {}).get(fid), name))
-        notes = prefs.get("dayNotes") or {}
-        day_notes = [f"  {d}: {' '.join(str(notes[d]).split())[:300]}" for d in sorted(days) if notes.get(d)]
+        notes = _day_notes(prefs)
+        day_notes = [f"  {d}: {' '.join(notes[d].split())[:300]}" for d in sorted(days) if notes.get(d)]
         if day_notes:
             parts.append("Your day notes:\n" + "\n".join(day_notes))
         return "\n\n".join(p for p in parts if p)

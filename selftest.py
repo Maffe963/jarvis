@@ -676,6 +676,54 @@ def dashboard_screenshots() -> None:
     finally:
         server.SHOTS_DIR, events.emit = real_dir, real_emit
 
+def tradelog_import() -> None:
+    from team import standing
+    from tools import notion_tradelog as nt
+
+    fields = [{"id": "ls", "name": "LS (Liquidity Sweep)", "type": "multi", "options": ["5 min gap", "PDL"]},
+              {"id": "entryModel", "name": "Entry Model", "type": "select", "options": ["Inversion"]},
+              {"id": "smt", "name": "SMT", "type": "yesno", "options": []},
+              {"id": "stop", "name": "Stop Loss", "type": "number", "options": [], "role": "stop"},
+              {"id": "htf", "name": "HTF Narrative", "type": "select", "options": ["Bullish", "Bearish"]}]
+    entry = {"notion_id": "n1", "Name": "eval (Asia)", "Date": "2026-12-02", "What time?": "9:42", "PO3": "9:30 pm",
+             "Asset?": "NQ", "Result": "Win", "LS": ["5 min gap", "4 min gap"], "Model?": "PDI", "SMT": "Yes",
+             "Stop Loss": 10, "HTF Narrative?": "Bullish", "Fomo?": "No", "Things to note for next trade": "ok"}
+    no_trade = {"notion_id": "n2", "Name": "eval", "Date": "2026-12-03", "Result": "No Trades Taken", "Fomo?": "No"}
+    trades = [{"id": "a", "account": "1", "product": "NQ", "direction": "Long", "entryPrice": 100, "pnl": 50,
+               "entryTime": "2026-12-02T20:44:00", "dateISO": "2026-12-02", "tz": "America/Chicago",
+               "fields": {"htf": "Bearish"}},
+              {"id": "b", "account": "2", "product": "NQ", "direction": "Long", "entryPrice": 100, "pnl": 50,
+               "entryTime": "2026-12-02T20:44:30", "dateISO": "2026-12-02", "tz": "America/Chicago"},
+              {"id": "c", "account": "1", "product": "NQ", "direction": "Long", "entryPrice": 100, "pnl": 9,
+               "entryTime": "2026-12-02T09:42:00", "dateISO": "2026-12-02", "tz": "America/Chicago"}]
+    prefs = {"fields": fields, "dayNotes": [{"id": "x", "date": "2026-12-03", "reason": "", "note": "chop"}]}
+    p = nt.plan([entry, no_trade], trades, prefs, {"Model?": ["PDI"]})
+    new_trades, new_prefs = nt.build(trades, prefs, p)
+    got = new_trades[0]["fields"]
+    check("a Notion Asia trade finds its TradeLog trade across time zones, with its copy-traded twin",
+          set(p["updates"]) == {"a", "b"})
+    check("the Notion import fills only matching tags and leaves your own entries alone",
+          got.get("ls") == ["5 min gap"] and "entryModel" not in got and got.get("smt") == "Yes"
+          and got.get("htf") == "Bearish" and got.get("stop") == 90.0)
+    check("the Notion import lists mismatched tags and columns",
+          any("4 min gap" in m for m in p["mismatches"]) and any("PDI" in m for m in p["mismatches"])
+          and "Fomo?" in p["no_field"] and any("Inversion" in u for u in p["unused_options"]))
+    check("a Notion no-trade day joins that day's TradeLog note, and nothing is redone",
+          len(new_prefs["dayNotes"]) == 1 and "No trades" in new_prefs["dayNotes"][0]["note"]
+          and len(new_trades) == 3 and not nt.plan([entry, no_trade], new_trades, new_prefs)["updates"])
+    check("Frank reads TradeLog's day notes", standing._day_notes(new_prefs).get("2026-12-03", "").startswith("chop"))
+    tag_fields = [{"id": "tradeMgmt", "name": "Trade management", "type": "select",
+                   "options": ["Full target", "Moved to BE", "Scaled out", "Hit it"]}]
+    tag_trades = [{"id": "t1", "fields": {"tradeMgmt": "Moved to BE"}}, {"id": "t2", "fields": {"tradeMgmt": "Hit it"}}]
+    notion_tags = {"Trade Management": ["Trailed Stop", "Full Target", "Stopped BE"], "Fomo?": []}
+    f2, t2, _ = nt.align_tags(tag_fields, tag_trades, notion_tags)
+    mgmt = f2[0]["options"]
+    check("TradeLog's tags are made Notion's, renaming the ones on trades and keeping ones still in use",
+          mgmt == ["Trailed Stop", "Full Target", "Stopped BE", "Hit it"] and t2[0]["fields"]["tradeMgmt"] == "Stopped BE"
+          and t2[1]["fields"]["tradeMgmt"] == "Hit it" and any(f["name"] == "Fomo?" and f["type"] == "yesno" for f in f2)
+          and nt.align_tags(f2, t2, notion_tags)[:2] == (f2, t2) and tag_fields[0]["options"][0] == "Full target")
+
+
 if __name__ == "__main__":
     os.environ.pop("JARVIS_QUIET_HOURS", None)
     for name, run in [("Imports", imports), ("Speaker", speaker), ("Keepalive", keepalive),
@@ -684,7 +732,7 @@ if __name__ == "__main__":
                       ("Spending ledger", spending_ledger), ("Claude Code crash", claude_code_crash),
                       ("Documents, prices, downloads", documents_prices_downloads),
                       ("Travel and safety", travel_and_safety), ("Flight scan", flight_scan),
-                      ("Dashboard screenshots", dashboard_screenshots)]:
+                      ("Dashboard screenshots", dashboard_screenshots), ("TradeLog import", tradelog_import)]:
         section(name, run)
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n{'All checks passed.' if not failures else f'{len(failures)} failed: ' + '; '.join(failures)}", flush=True)
