@@ -106,7 +106,8 @@ STATIC = {"/scene3d.js": "text/javascript; charset=utf-8", "/panels.js": "text/j
           "/chat.js": "text/javascript; charset=utf-8"}  # other files the page loads (fixed list, nothing else)
 THEMES = {"command": "Command Center", "village": "Village", "hud": "Stark HUD", "synthwave": "Synthwave",
           "galaxy": "Deep Space", "matrix": "Mainframe", "abyss": "The Abyss", "forge": "Dragon Forge", "aurora": "Aurora",
-          "zen": "Zen Garden", "clockwork": "Clockwork Workshop", "mars": "Mars Colony"}
+          "zen": "Zen Garden", "clockwork": "Clockwork Workshop", "mars": "Mars Colony",
+          "skyports": "Sky Islands", "crossroads": "Midnight City", "reserve": "Wildlife Reserve", "tidewater": "Port Azure"}
 NICKNAMES = {"village": ("clash", "clash of clans", "coc", "town", "castle"),
              "hud": ("iron man", "stark", "jarvis", "hologram"),
              "command": ("default", "normal", "original", "classic", "war room", "tactical", "war table"),
@@ -118,7 +119,11 @@ NICKNAMES = {"village": ("clash", "clash of clans", "coc", "town", "castle"),
              "aurora": ("snow", "ice", "winter", "arctic", "frost", "northern lights", "frozen"),
              "zen": ("japan", "japanese", "garden", "japanese garden", "sakura", "cherry blossom", "zen", "calm", "peaceful", "light"),
              "clockwork": ("steampunk", "brass", "gears", "victorian", "clock", "workshop"),
-             "mars": ("mars", "red planet", "colony", "space base", "martian", "nasa", "rover")}
+             "mars": ("mars", "red planet", "colony", "space base", "martian", "nasa", "rover"),
+             "skyports": ("floating islands", "airships", "sky islands", "sky"),
+             "crossroads": ("city", "traffic", "midnight", "living city"),
+             "reserve": ("wildlife", "animals", "sanctuary", "wildlife sanctuary", "safari"),
+             "tidewater": ("harbor", "harbour", "port", "ships", "boats")}
 
 
 def theme() -> str:

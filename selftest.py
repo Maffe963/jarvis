@@ -725,8 +725,13 @@ def tradelog_import() -> None:
 
 
 def codex_dashboard() -> None:
-    from dashboard import codex_usage, insights
     from unittest.mock import patch
+    from dashboard import codex_usage, insights, server
+    with patch.object(server, "SETTINGS_FILE", os.path.join(TMP, "worlds.json")), patch.object(server.events, "emit"):
+        for key in ("skyports", "crossroads", "reserve", "tidewater"):
+            server.set_theme(server.THEMES[key])
+            check("dashboard saves " + key, server.theme() == key)
+
     now = time.time()
     sample = {"t": now, "who": "Codex · Jarvis", "in": 24, "out": 6, "cached": 80}
     totals = insights.codex_totals([sample, dict(sample, who="Jarvis"), dict(sample, t=now-900000)], now)

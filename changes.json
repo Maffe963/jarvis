@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-12-19",
+      "title": "Four moving worlds for the dashboard",
+      "detail": "Choose Sky Islands, Midnight City, Wildlife Reserve or Port Azure. Agents fly airships, drive through the city, roam the reserve or navigate the harbor in 3D."
+    },
+    {
+      "date": "2026-12-19",
       "title": "Codex usage on the dashboard",
       "detail": "Usage shows Codex plan limits and reset times alongside Jarvis token counts."
     },

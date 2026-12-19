@@ -681,6 +681,31 @@
   body.galaxy #roster .pill, body.aurora #roster .pill, body.abyss #roster .pill { border-radius: 999px; }
   body.forge #roster .pill { font-family: "Cinzel", serif; font-weight: 800; }
   #panel .chart.codex-days {margin-bottom:23px}
+
+  body.skyports {--bg:#182742;--panel:#203351;--chip-bg:#294261;--accent:#ffcc75;--accent-text:#382000;--muted:#b2cae0;--line:#405978;--display:Georgia,serif;--radius:15px;--map-bg:linear-gradient(#659bd1,#fcd4a4)}
+  body.crossroads {--bg:#101122;--panel:#181a32;--chip-bg:#252841;--accent:#66f1ff;--accent-text:#062033;--muted:#b8b6db;--line:#373862;--display:"Oxanium",sans-serif;--radius:4px;--map-bg:repeating-linear-gradient(90deg,transparent 0 58px,#434261 58px 60px),repeating-linear-gradient(0deg,#191932 0 58px,#434261 58px 60px)}
+  body.reserve {--bg:#122e28;--panel:#193b32;--chip-bg:#274839;--accent:#ffda73;--accent-text:#2c260a;--muted:#c3cfad;--line:#42644f;--display:Georgia,serif;--radius:10px;--map-bg:radial-gradient(#718942,#174739)}
+  body.tidewater {--bg:#082737;--panel:#0c3243;--chip-bg:#174458;--accent:#ff995a;--accent-text:#36200f;--muted:#accdda;--line:#2e5766;--display:"Oxanium",sans-serif;--radius:6px;--map-bg:linear-gradient(160deg,#208997,#0c374d)}
+  body:is(.skyports,.crossroads,.reserve,.tidewater) {
+    --font:"Segoe UI",sans-serif;--text:#f7f7f2;--you:#ffe59b;--good:#89efac;--bad:#ff8495;--msg:#b5eaff;--radius-lg:var(--radius)
+  }
+  body:is(.skyports,.crossroads,.reserve,.tidewater) .emblem3d {animation:none;transition:opacity .4s;width:23px;height:23px;font-size:13px}
+  body:is(.skyports,.crossroads,.reserve,.tidewater) .lbl3d .name {border-bottom:2px solid var(--accent);border-radius:var(--radius)}
+  @media(max-width:760px){body label.themes {display:flex;max-width:42vw} #themes {min-width:0;max-width:100%}}
+  body:is(.skyports,.crossroads,.reserve,.tidewater) {
+    --title-font:700 19px var(--display); --title-spacing:.11em; --title-shadow:none; --section-font:700 12px var(--font);
+    --border:1px solid var(--line); --header-bg:var(--bg); --chip-border:var(--border); --chip-radius:var(--radius);
+    --empty-text:var(--text); --empty-bg:color-mix(in srgb,var(--panel) 92%,transparent);
+    --approval-border:1px solid var(--bad); --approval-bg:var(--panel); --item-radius:var(--radius);
+    --item-bg:var(--chip-bg); --item-text:var(--text); --item-meta:var(--muted); --item-shadow:none;
+    --item-jarvis-bg:color-mix(in srgb,var(--accent) 9%,var(--panel)); --footer-bg:var(--panel);
+    --input-bg:var(--bg); --input-border:var(--border); --input-text:var(--text); --focus:var(--line); --placeholder:var(--muted);
+    --btn-bg:var(--accent); --btn-text:var(--accent-text); --btn-border:none; --btn-shadow:none; --btn-danger:#a02846; --btn-good:#196644;
+    --drawer-bg:var(--panel); --drawer-border:var(--chip-border); --drawer-text:var(--text); --drawer-muted:var(--muted);
+    --drawer-shadow:0 18px 55px #0006; --drawer-title-font:700 21px var(--display); --pre-bg:var(--bg); --pre-border:var(--border);
+    --step-line:var(--line); --node-label:var(--text); --node-sub:var(--muted); --node-font:700 14px var(--font);
+  }
+  body:is(.skyports,.crossroads,.reserve,.tidewater) button:is(.danger,.good){ color:white }
 </style>
 <meta name="theme-color" content="#0b0f14">
 <script>{   // installable as an app (Chrome/Edge: Install; phone: Add to Home Screen)
@@ -1105,6 +1130,20 @@ const THEMES = {
       : el("polygon", { points: hexPoints(r), ...attrs }, g),
   }),
 };
+for (const [key,title,hub,feed,active,fill] of [
+  ["skyports","Sky Islands","Windmill","Flight log","#ffcb50","#203351"],
+  ["crossroads","Midnight City","Central","Dispatch","#58faff","#181a32"],
+  ["reserve","Wildlife Reserve","Lookout","Field notes","#ffdb58","#193b32"],
+  ["tidewater","Port Azure","Lighthouse","Harbor log","#ff8737","#0c3243"]
+]) {
+  THEMES[key]=neonTheme({
+    words:{...THEMES.command.words,title:"JARVIS · "+title.toUpperCase(),jarvis:hub,feed,agents:"agents",working:"active",
+      send:"Send",placeholder:"Ask Jarvis…",empty:"Ask Jarvis to start a task and watch your team arrive."},
+    status:{starting:active,working:active,waiting:key==="crossroads"?"#ff84ca":"#b79aff","needs you":"#ff6573",done:"#46df94",stopped:"#8796a0",failed:"#ff5269"},
+    words2:{},fill,done:"#46df94",glow:false,
+    shape:(g,kind,r,attrs)=>el("rect",{x:-r*1.19,y:-r*.77,width:r*2.38,height:r*1.54,rx:key==="crossroads"?6:r*.75,...attrs},g)
+  });
+}
 let T = THEMES.command, themeKey = "command";
 
 function grow(circle, to) {
@@ -1120,7 +1159,7 @@ function applyTheme(key, save) {
   if (!THEMES[key]) key = "command";
   themeKey = key; T = THEMES[key];
   // keep the 3D/2D and expanded choices when the theme changes
-  const keep = ["three", "wide"].filter(c => document.body.classList.contains(c));
+  const keep = ["three", "wide", "show-map"].filter(c => document.body.classList.contains(c));
   document.body.className = [key, ...keep].join(" ");
   const w = T.words;
   document.getElementById("title").textContent = w.title;
