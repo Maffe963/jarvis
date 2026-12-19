@@ -8,7 +8,8 @@ names on top of the read-and-research tools:
     notebook   its long-term memory (every standing agent has it)
     inbox      new Gmail messages (each shown once) and the user's own sent emails, to learn how they write
     replies    propose a reply by email or Discord; it's sent only when the user taps Send
-    tradelog   read-only: the user's TradeLog trades and journal, with the stats worked out here
+    tradelog   read-only: the user's TradeLog trades and journal, with the stats worked out here, and their Notion
+               Trading Journal
     portfolio  the holdings the user tells it about, and current prices with recent performance
     jobs       job search (Adzuna, Remotive, company boards on Greenhouse and Lever), postings, and a tracker
     travel     search links for flights and stays, travel pages, saved trips with prices over time, deal and
@@ -535,6 +536,19 @@ def _tradelog_tools(agent) -> dict:
                          + (f" note: {' '.join(str(t['note']).split())[:200]}" if t.get("note") else ""))
         return "\n".join(lines) or f"No trades from {since} to {until}."
 
+    def journal(i: dict) -> str:
+        from tools import notion  # read only: nothing in it writes to Notion
+
+        since, until = period(i)
+        try:
+            entries, schema = notion.journal(since, until)
+        except notion.NotionError as e:
+            return f"{e} Until then, use the journal fields in TradeLog."
+        if not entries:
+            return f"No entries in the Notion journal from {since} to {until}."
+        return (f"{notion.UNTRUSTED}\n\nNotion {schema['title']}, {since} to {until} ({len(entries)} entries):\n"
+                + notion.journal_lines(entries))
+
     when = {"since": {"type": "string", "description": "YYYY-MM-DD (default: `days` ago)"},
             "until": {"type": "string", "description": "YYYY-MM-DD (default: today)"},
             "days": {"type": "integer", "description": "How many days back when no `since` (default 7)"}}
@@ -547,6 +561,10 @@ def _tradelog_tools(agent) -> dict:
         "tradelog_trades": (_tool("tradelog_trades", "The individual trades in a period, with their journal "
                                   "fields, ratings and notes.", {**when, "limit": {"type": "integer"}}),
                             trades_list),
+        "trading_journal": (_tool("trading_journal", "The user's Notion Trading Journal for a period (read only): "
+                                  "each trade and no-trade day with its setup tags, result, whether they followed "
+                                  "their rules, how they felt and their notes. Use it for the why behind the "
+                                  "TradeLog numbers.", when), journal),
     }
 
 
