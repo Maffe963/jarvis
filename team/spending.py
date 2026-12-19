@@ -14,7 +14,7 @@ import re
 import threading
 from datetime import date, datetime, timedelta
 
-from team import messages
+from team import events, messages
 from tools import files
 
 LEDGER_FILE = os.path.join(messages.FOLDER, "spending.json")
@@ -325,6 +325,14 @@ def report(data: dict, period: str = "this month", today: date | None = None) ->
     return "\n".join(lines)
 
 
+def category_series(data: dict, period: str = "this month", today: date | None = None) -> tuple[str, list, list, float]:
+    """(period label, categories, amounts, total spent) for a by-category chart, biggest first; categories that come
+    to nothing or less (all refunds) are left out."""
+    first, last, label = _period(period, today)
+    by = {c: round(a, 2) for c, a in _by(_in(data["transactions"], first, last), lambda t: t["category"]).items() if a > 0}
+    return label, list(by), list(by.values()), round(sum(by.values()), 2)
+
+
 def fmt(amount: float) -> str:
     return f"-${-amount:,.2f}" if amount < 0 else f"${amount:,.2f}"
 
@@ -494,6 +502,18 @@ def spending_tools(agent, tool, text_prop) -> dict:
         return (f"{len(live)} active repeating charges, about {fmt(sum(r['yearly_cost'] for r in live))} a year:\n"
                 + "\n".join(lines))
 
+    def chart(i: dict) -> str:
+        try:
+            label, cats, amounts, total = category_series(_load(), i.get("period") or "this month")
+        except ValueError as e:
+            return str(e)
+        if not cats:
+            return f"No spending for {label}, so there's no chart to show."
+        events.emit("chart", agent=getattr(agent, "id", str(agent)), title=f"Spending by category · {label} · {fmt(total)}"[:120],
+                    kind="bar", labels=[c[:24] for c in cats[:20]], values=amounts[:20], unit="$")
+        return (f"Shown on the dashboard: spending by category for {label} ({fmt(total)} in {len(cats)} categories). "
+                "Telegram doesn't show charts, so still give the numbers in your message.")
+
     item = {"type": "object", "properties": {
         "date": {"type": "string", "description": "YYYY-MM-DD (default today)"},
         "amount": {"type": "number", "description": "Spent is positive; a refund or income is negative"},
@@ -530,4 +550,6 @@ def spending_tools(agent, tool, text_prop) -> dict:
                                 subscriptions),
         "spend_remove": (tool("spend_remove", "Remove one transaction by its id (one that was added by mistake).",
                               {"id": TEXT}, ["id"]), remove),
+        "spending_chart": (tool("spending_chart", "Show spending by category for a period as a bar chart in your chat "
+                                "on the dashboard.", {"period": period}), chart),
     }
