@@ -56,6 +56,13 @@
           add("jarvis", { from: "agent", agent: e.agent, text: e.text, time, result: true });
         }
         break;
+      case "chart":   // an agent showed a chart (an equity curve, spending by category): in its chat and Jarvis's
+        if (known(e.agent)) {
+          const text = (e.kind === "bar" ? "📊 " : "📈 ") + (e.title || "Chart");
+          add(e.agent, { from: "agent", text, chart: e, time });
+          add("jarvis", { from: "agent", agent: e.agent, text, chart: e, time });
+        }
+        break;
       case "status":
         if (agents[e.agent] && ["failed", "needs you"].includes(e.status))
           add(e.agent, { from: "note", text: `${T.statusWord ? T.statusWord(e.status) : e.status}${e.note ? ": " + e.note : ""}`, time });
@@ -115,11 +122,13 @@
     let extra = "";
     if (i.image) extra += `<a href="${shotUrl(i.image)}" target="_blank" rel="noopener"><img class="shot" loading="lazy" alt="Screenshot" src="${shotUrl(i.image)}"></a>`;
     if (i.file) extra += `<a class="sent-file" href="${fileUrl(i.file)}">⬇ Download ${esc(i.label || "file")}</a>`;
+    if (i.chart) extra += `<div class="chart-box">${chartSvg(i.chart)}</div>`;
     const via = i.via ? ` · ${esc(VIA[i.via] || i.via)}` : "";
     const who = i.agent && current !== i.agent   // an agent's message shown in Jarvis's chat: whose it is, a tap opens its chat
       ? `<a href="#" class="c-who" data-open="${esc(i.agent)}">🤖 ${esc(agents[i.agent]?.info.name || names[i.agent] || "Agent")}${i.result ? " finished" : i.ask ? " asks" : ""}</a> · ` : "";
     return `<div class="c-msg ${mine ? "c-mine" : ""}${i.ask ? " c-ask" : ""}${i.result ? " c-result" : ""}${who ? " c-agent" : ""}">` +
-           `<div class="c-meta">${who}${!who && i.ask ? "❓ " : !who && i.result ? "✅ " : ""}${t}${via}</div><div class="c-text">${feedHtml(i.text)}</div>${extra}</div>`;
+           `<div class="c-meta">${who}${!who && i.ask ? "❓ " : !who && i.result ? "✅ " : ""}${t}${via}</div>` +
+           `<div class="c-text">${feedHtml(i.text, { agent: i.from === "agent" && !i.chart ? (i.agent || current) : "" })}</div>${extra}</div>`;
   }
   function drawList() {
     const ids = ["jarvis", ...Object.keys(threads).filter(id => id !== "jarvis" && agents[id])
