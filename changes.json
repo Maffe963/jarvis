@@ -2,6 +2,16 @@
   "_about": "What's changed in Jarvis and what's planned, shown in the dashboard's Changes tab and the 9am morning report. Update it with every change: add to 'done' (newest first) and move or add items in 'planned'.",
   "done": [
     {
+      "date": "2026-12-19",
+      "title": "Behaviour tests for the agents",
+      "detail": "agent_tests.py sends each agent a few fixed requests with its real instructions and checks the answers against the rules it must keep: Turk shows both legs of a round trip and never books, Rusty never serves an allergen, Frank never gives a trading signal, Danny never submits an application, Saul never sends without your tap, and nobody writes ** or #. Nothing is sent, saved or searched. Run it after changing an agent; on GitHub it runs by itself when an agent's instructions change, once the Claude token secret is added."
+    },
+    {
+      "date": "2026-12-19",
+      "title": "Every change is tested on Windows first",
+      "detail": "Each pull request now runs Jarvis's selftest on a Windows machine on GitHub before it can be merged, so a change can't quietly break Jarvis on your PC. The result shows as a check on the pull request."
+    },
+    {
       "date": "2026-12-15",
       "title": "Notion trades and tags into TradeLog",
       "detail": "A one-off script (tools/notion_tradelog.py) first makes TradeLog's journal tags the same as your Notion Trading Journal's (same spelling and order, the Notion columns it was missing added, tags already on trades renamed to match), then copies your Notion entries from Nov 30 to Dec 11 onto the matching TradeLog trades: tags, narratives, RR, stop, rules, feelings and notes. It fills only empty fields and lists anything that doesn't match. No-trade days become day notes. Dry run by default, with a backup and --undo. Frank's TradeLog summary no longer breaks on TradeLog's day notes."

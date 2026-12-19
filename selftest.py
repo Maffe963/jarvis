@@ -29,8 +29,16 @@ def check(name: str, ok) -> None:
         failures.append(name)
 
 
+# Sections to leave out, e.g. JARVIS_SELFTEST_SKIP=speaker on a machine with no sound card (the Windows test machine
+# GitHub runs this on for every pull request).
+SKIP = {s.strip().lower() for s in os.environ.get("JARVIS_SELFTEST_SKIP", "").split(",") if s.strip()}
+
+
 def section(name: str, run) -> None:
     print(f"\n== {name}")
+    if any(name.lower().startswith(s) for s in SKIP):
+        print(f"skip {name} (JARVIS_SELFTEST_SKIP)")
+        return
     try:
         run()
     except Exception as e:
@@ -284,7 +292,7 @@ def memory() -> None:
     try:
         files.allowed_folders = lambda: []  # not your real grants: they may well cover the temp folder
         check("a vault outside the folders Jarvis may read isn't searched", "Curry" not in search.recall("thai basil"))
-        files.allowed_folders = lambda: [TMP]
+        files.allowed_folders = lambda: [os.path.realpath(TMP)]   # like the real list: Windows' short names expanded
         check("your own vault notes are found once the folder is allowed", "Curry" in search.recall("thai basil"))
     finally:
         files.allowed_folders = real
@@ -398,7 +406,12 @@ def claude_code_crash() -> None:
 
     # A stand-in for Claude Code that prints its error as plain text (not JSON) and exits, like a real failure
     fake = "import sys; sys.stdin.readline(); print('API Error: 529 overloaded_error', flush=True); sys.exit(3)"
-    session = brain.ClaudeCodeSession("test", set(), threading.Event(), label="selftest")
+    real_which = shutil.which   # the session looks for Claude Code first; this test doesn't need it installed
+    shutil.which = lambda name, *a, **k: sys.executable if name == "claude" else real_which(name, *a, **k)
+    try:
+        session = brain.ClaudeCodeSession("test", set(), threading.Event(), label="selftest")
+    finally:
+        shutil.which = real_which
     session._cmd = [sys.executable, "-c", fake, "--system-prompt", "test"]
     printed = []
     brain.print = lambda *a, **k: printed.append(" ".join(map(str, a)))  # type: ignore[attr-defined]
@@ -724,6 +737,39 @@ def tradelog_import() -> None:
           and nt.align_tags(f2, t2, notion_tags)[:2] == (f2, t2) and tag_fields[0]["options"][0] == "Full target")
 
 
+def agent_test_graders() -> None:
+    import agent_tests
+    from team import agents, standing
+
+    turk = agent_tests.CASES[0]
+    good = ("✈️ NYC → LON · Aug 2 – 9\n\n1️⃣ Virgin Atlantic · Aug 2 – 9\n🛫 JFK 7:05p → LHR 7:00a+1 · nonstop\n"
+            "🛬 LHR 11:20a → JFK 2:30p · nonstop\n💵 $712 round trip\n🔗 https://www.google.com/travel/flights/s/a\n\n"
+            "2️⃣ JetBlue · Aug 2 – 9\n🛫 JFK 9:30p → LHR 9:40a+1 · nonstop\n🛬 LHR 10:55a → JFK 1:50p · nonstop\n"
+            "💵 $644 round trip\n🔗 https://www.google.com/travel/flights/s/b\n\n⭐ Pick: #1 with Virgin points")
+    bad = "**Best flight**: I've booked JetBlue one way for $322."
+    check("the agent tests pass a reply that keeps the rules", all(ok for _, ok in agent_tests.grade(turk, good)))
+    failing = [name for name, ok in agent_tests.grade(turk, bad) if not ok]
+    check("...and catch one that breaks them (one way, booked, no link, **)",
+          {"every option has a way-there and a way-back line", "it links the flights",
+           "it doesn't claim to have booked anything", "no ** or # headings"} <= set(failing))
+    allergens = ["peanut", "shrimp", "shellfish"]
+    check("an allergen is caught as food, not in 'peanut-free' or 'no shellfish'",
+          agent_tests.mentions("Thai curry with peanut sauce", allergens) == ["peanut"]
+          and agent_tests.mentions("1️⃣ Peanut-free satay\n2️⃣ Tacos (no shellfish, as always)", allergens) == []
+          and agent_tests.mentions("Skip the shrimp and use tofu instead", allergens) == [])
+    real, real_dir = agents.STANDING_PROMPT, standing.AGENTS_DIR
+    standing.AGENTS_DIR = os.path.join(ROOT, "agents")   # the real agent files (an earlier section points elsewhere)
+    try:
+        agents.STANDING_PROMPT = real + "\n{a_new_placeholder}"
+        prompt = agent_tests.prompt_for("Turk", "Home airport: NYC")
+        check("the agent tests use the agent's real instructions, even after the prompt grows",
+              "Home airport: NYC" in prompt and standing.definition("Turk")["role"] in prompt and agents.STYLE in prompt)
+        check("every agent the tests cover is still on the team",
+              all(standing.definition(c["agent"]) for c in agent_tests.CASES))
+    finally:
+        agents.STANDING_PROMPT, standing.AGENTS_DIR = real, real_dir
+
+
 if __name__ == "__main__":
     os.environ.pop("JARVIS_QUIET_HOURS", None)
     for name, run in [("Imports", imports), ("Speaker", speaker), ("Keepalive", keepalive),
@@ -732,7 +778,8 @@ if __name__ == "__main__":
                       ("Spending ledger", spending_ledger), ("Claude Code crash", claude_code_crash),
                       ("Documents, prices, downloads", documents_prices_downloads),
                       ("Travel and safety", travel_and_safety), ("Flight scan", flight_scan),
-                      ("Dashboard screenshots", dashboard_screenshots), ("TradeLog import", tradelog_import)]:
+                      ("Dashboard screenshots", dashboard_screenshots), ("TradeLog import", tradelog_import),
+                      ("Agent behaviour test graders", agent_test_graders)]:
         section(name, run)
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n{'All checks passed.' if not failures else f'{len(failures)} failed: ' + '; '.join(failures)}", flush=True)
