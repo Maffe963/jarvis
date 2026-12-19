@@ -27,7 +27,7 @@ import time
 import uuid
 
 from memory import archive
-from team import approvals, coding, events, ledger, messages, standing
+from team import approvals, coding, events, ledger, lessons, messages, standing
 from tools import system
 
 MAX_AGENTS = 5
@@ -407,7 +407,8 @@ class Agent:
         from tools import background
 
         team = ", ".join(f"{a.name} ({a.role})" for a in active() if a is not self) or "none yet"
-        prompt = PROMPT.format(name=self.name, role=self.role, team=team) + STYLE + LINKS
+        prompt = PROMPT.format(name=self.name, role=self.role, team=team) + STYLE + LINKS \
+            + lessons.prompt_section(self.name)[0]  # what the user has taught the team
         allowed = REVIEWER_TOOLS if self.kind == "reviewer" else background.ALLOWED
         if self.parent:  # never more than its specialist may use
             allowed = set(standing.definition(self.parent).get("tools", [])) & background.ALLOWED | EVERY_AGENT
@@ -497,14 +498,22 @@ def _standing_turn(agent: "Agent", message: str, lane: bool = False) -> str:
     import brain
     from tools import background
 
+    _job.ctx = None  # set again once this job has a reply (a failed job leaves nothing for _post_reply)
     spec = standing.definition(agent.name)
     team = ", ".join(f"{a.name} ({a.role})" for a in active() if a is not agent) or "none"
+    # What it has learned from the user goes in its instructions; only a job the user started can teach it more.
+    learned, used = lessons.prompt_section(agent.name)
+    job = {"origin": "user" if message.startswith("Message from the user") else "other", "learned": 0, "used": used,
+           "previous": next((t["content"] for t in reversed(agent.history) if t["role"] == "assistant"), "")}
+    lessons.maybe_consolidate(agent.name)  # a long list is tidied in the background, at most once a day
     prompt = STANDING_PROMPT.format(name=agent.name, role=agent.role, task=spec.get("instructions", agent.task),
                                     notebook=standing.notebook_for_prompt(agent.name),
-                                    team=team, today=time.strftime("%A, %B %d, %Y")) + STYLE + LINKS
+                                    team=team, today=time.strftime("%A, %B %d, %Y")) + STYLE + LINKS \
+        + lessons.INSTRUCTIONS + learned
     allowed = set(spec.get("tools", [])) & background.ALLOWED | EVERY_AGENT  # never more than task agents get
     model, effort = brain.tier(job_depth(spec, message))
-    session = brain.ClaudeCodeSession(prompt, allowed, agent.cancelled, agent.log, agent._tools(),
+    session = brain.ClaudeCodeSession(prompt, allowed, agent.cancelled, agent.log,
+                                      agent._tools() | lessons.agent_tools(agent.name, job["origin"], job, agent.log),
                                       label=agent.name, model=spec.get("model") or model,
                                       turn_limit=brain.WORK_TURN_LIMIT_S, effort=effort)
     if lane:
@@ -532,6 +541,7 @@ def _standing_turn(agent: "Agent", message: str, lane: bool = False) -> str:
     else:
         agent.history.append({"role": "assistant", "content": reply})
         standing.job_done(agent)  # e.g. the emails it was shown now count as handled
+    _job.ctx = job
     return reply
 
 
@@ -559,10 +569,15 @@ def _post_reply(agent: "Agent", message: str | None, reply: str) -> None:
     asked = (message or "").startswith("Message from the user")
     if reply.strip().startswith(QUIET) and asked:
         reply = "Nothing new to report right now."  # the user asked: they get an answer, even an empty one
+    job, _job.ctx = getattr(_job, "ctx", None), None
     if reply.strip() and not reply.strip().startswith(QUIET):
         logged = messages.add(agent.name, agent.id, "Jarvis", "jarvis", reply, kind="update")
+        if job is not None:
+            lessons.note_reply(agent.name, logged["id"], message or "", reply, job.get("used", []))
         events.emit("message", sender=agent.id, to="jarvis", text=reply.strip()[:3500], kind="update",
                     msg=logged["id"], asked=asked)  # line breaks kept: the agent's answer, read in its topic
+    if job is not None:  # the user corrected it and it didn't save a lesson itself: learn from it, cheaply
+        lessons.after_job(agent.name, message or "", reply, job.get("previous", ""), job)
 
 
 # ---------- the user's lane (the idea from Oli's Jarvis): your message never waits behind a busy job ----------
@@ -571,6 +586,7 @@ def _post_reply(agent: "Agent", message: str | None, reply: str) -> None:
 # order), LANES across the team; past that, the message waits in the inbox as before. Stopping the agent stops both.
 _lane_lock = threading.Lock()
 _lanes_running = 0
+_job = threading.local()  # what the standing job on this thread learned and used, for _post_reply (team/lessons.py)
 
 
 def _start_lane(agent: "Agent", text: str) -> bool:

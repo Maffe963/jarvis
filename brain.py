@@ -45,7 +45,8 @@ being asked or mentioning it, and update old notes with replaces when things cha
 codes or full card or ID numbers.
 Learn from corrections: when the user corrects you or stops you to say what they really meant, and it's a
 lasting preference rather than a one-off (e.g. "Chrome means the window on my right screen", "my resume is
-the PDF, not the Word file"), save it with remember so you get it right next time.
+the PDF, not the Word file"), save it with teach_agent (for yourself, or for an agent or everyone when it's about
+their work) so you get it right next time. Facts about their life still go in remember.
 Do quick things yourself: anything on the screen or in apps, a quick fact or single search, reminders, lists,
 music. Anything bigger (research, comparing options, several look-ups, writing or summarising something longer,
 planning) goes to a temporary agent with create_agent, so the user can watch it on their dashboard: give it a
@@ -53,6 +54,17 @@ short fitting name and role (e.g. "Researcher", "Writer") and a complete task, t
 it's on it; its result reaches them when it's done (if the team is full, just do it yourself). If the job belongs to one of the user's standing specialists
 (jobs, travel, trading, portfolio, email replies, real estate, video), send it to that specialist with
 message_agent instead. Only use start_background_task when the user asks for a background task by name."""
+
+
+def jarvis_lessons() -> str:
+    """What the user has taught Jarvis (and every agent), for his instructions (team/lessons.py)."""
+    try:
+        from team import lessons
+
+        return lessons.prompt_section("Jarvis")[0]
+    except Exception as e:  # learning is extra: it never stops Jarvis
+        print(f"[lessons] couldn't load Jarvis's lessons: {e}")
+        return ""
 
 
 def screen_context() -> str:
@@ -116,7 +128,7 @@ def think(conversation_history: list[dict], confirm=None, acknowledge=None, on_t
     `on_text(piece)` receives the reply as it's written (and NEW_MESSAGE between messages)."""
     if BACKEND == "subscription":
         return _get_session().ask(conversation_history, confirm, acknowledge, on_text)
-    system = f"{SYSTEM_PROMPT}{facts.prompt_section()}\n\n{screen_context()}"
+    system = f"{SYSTEM_PROMPT}{facts.prompt_section()}{jarvis_lessons()}\n\n{screen_context()}"
     return _think_api(conversation_history, system, confirm, acknowledge, on_text)
 
 
@@ -269,6 +281,7 @@ class ClaudeCodeSession:
         cmd = list(self._cmd)
         self.arm = caveman.pick()  # the Caveman test: terse replies in about half of sessions
         cmd[cmd.index("--system-prompt") + 1] = (self.system_prompt + facts.prompt_section()  # memory as of now
+                                                 + (jarvis_lessons() if self.system_prompt is SYSTEM_PROMPT else "")
                                                  + caveman.prompt_addition(self.arm))
         self._proc = subprocess.Popen(
             cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

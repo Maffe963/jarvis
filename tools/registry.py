@@ -11,6 +11,7 @@ from tools import search
 from tools.search import web_search
 from tools.system import SYSTEM_TOOL_MAP, SYSTEM_TOOLS, needs_confirmation
 from team import client as team_client
+from team import lessons as team_lessons
 
 TOOLS = [
     {
@@ -140,6 +141,8 @@ TOOL_MAP = {
     **messaging.TOOL_MAP,
     **SYSTEM_TOOL_MAP,
 }
+TOOLS += team_lessons.TOOLS  # what the user teaches Jarvis and the agents (team/lessons.py)
+TOOL_MAP.update(team_lessons.TOOL_MAP)
 
 
 def _duration(seconds) -> str:
@@ -150,7 +153,7 @@ def _duration(seconds) -> str:
             return f"{n} {unit}{'' if n == 1 else 's'}"
 
 
-SILENT_TOOLS = {"remember"}  # done quietly in the background of a conversation: no "Yes sir, noted."
+SILENT_TOOLS = {"remember", "teach_agent"}  # done quietly in the background of a conversation: no "Yes sir, noted."
 
 
 def ack_phrase(name: str, inputs: dict) -> str:
