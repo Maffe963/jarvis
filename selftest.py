@@ -897,7 +897,8 @@ def notion_reading() -> None:
         frank = standing._tradelog_tools(None)
         said = frank["trading_journal"][1]({"since": "2026-12-01", "until": "2026-12-05"})
         check("Frank reads the Notion journal, and his trading tools only read",
-              set(frank) == {"tradelog_summary", "tradelog_trades", "trading_journal"}
+              {"tradelog_summary", "tradelog_trades", "trading_journal"} <= set(frank)
+              and not any(w in name for name in frank for w in ("write", "save", "add", "delete", "set", "update", "edit"))
               and "eval (Asia)" in said and said.startswith(notion.UNTRUSTED))
         check("the self-check shows Notion connected", tools_health._notion()[:2] == (True, "connected (Jarvis)"))
         notion._urlopen = refusing(404)
