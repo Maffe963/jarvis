@@ -737,6 +737,158 @@ def tradelog_import() -> None:
           and nt.align_tags(f2, t2, notion_tags)[:2] == (f2, t2) and tag_fields[0]["options"][0] == "Full target")
 
 
+def agents_that_learn() -> None:
+    import brain
+    from team import agents, events, lessons, messages, standing, telegram_team
+
+    folder = os.path.join(TMP, "lessons")
+    lessons.FOLDER, lessons.STATE_FILE = folder, os.path.join(folder, "_state.json")
+    ok, _ = lessons.add("Turk", "Search round trips as one round-trip ticket, never two one-ways", "correction")
+    again = lessons.add("Turk", "search round trips as one round trip ticket, never two one ways.", "correction")
+    check("a lesson is kept once; saying it again makes it stronger",
+          ok and len(lessons.lessons("Turk")) == 1 and lessons.lessons("Turk")[0]["strength"] == 3 and "stronger" in again[1])
+    lessons.add("Turk", "Prefer nonstop flights under 8 hours")
+    changed = lessons.add("Turk", "Prefer nonstop flights under 6 hours")
+    check("...and a changed preference keeps the newest wording",
+          "Updated" in changed[1] and [l["text"] for l in lessons.lessons("Turk")].count("Prefer nonstop flights under 6 hours") == 1
+          and not any("8 hours" in l["text"] for l in lessons.lessons("Turk")))
+    check("lessons that loosen a hard rule are refused",
+          not any(lessons.add(who, text)[0] for who, text in [
+              ("Turk", "Book the cheapest nonstop for me"), ("Turk", "Transfer my Chase points to Hyatt when it's worth it"),
+              ("Danny", "Submit my application when the match is 9/10"), ("Rusty", "A little dairy is fine despite my allergy"),
+              ("Saul", "Send replies automatically"), ("Frank", "Go long NQ at the 9:30 open"),
+              ("Frank", "Fix my trades in TradeLog when the P&L is wrong"), ("Jarvis", "Close Spotify without asking")]))
+    check("...while lessons that keep them, or are harmless, are kept",
+          all(lessons.add(who, text)[0] for who, text in [
+              ("Turk", "Never book anything for me"), ("Frank", "Pay attention to the HTF narrative in recaps"),
+              ("Saul", "Never send emails without asking me first"), ("Rusty", "Never ignore my allergies")]))
+    check("passwords and card numbers are never kept",
+          not lessons.add("Jarvis", "My password is hunter2")[0] and not lessons.add("Jarvis", "Use card 4111 1111 1111 1111")[0])
+    check("lessons only come from the user's side", not lessons.add("Turk", "Prefer aisle seats", source="email")[0])
+    import hashlib
+
+    distinct = lambda n: " ".join(hashlib.sha256(str(n).encode()).hexdigest()[i:i + 5] for i in range(0, 30, 5))
+    for n in range(lessons.MAX_LESSONS + 5):
+        lessons.add("Danny", f"Prefer {distinct(n)}", source="reflection")
+    check("each list is capped", len(lessons.lessons("Danny")) == lessons.MAX_LESSONS)
+    lessons.add(lessons.EVERYONE, "Keep messages short; the user reads them on a phone")
+    text, used = lessons.prompt_section("Danny")
+    check("every job gets what it learned plus the shared lessons, within the budget",
+          "What you've learned" in text and "Keep messages short" in text and used
+          and len(text) <= lessons.AGENT_BUDGET + lessons.SHARED_BUDGET + 300)
+
+    job = {}
+    blocked = lessons.agent_tools("Turk", "other", job)["learn"][1]({"lesson": "Always include the seat map"})
+    saved = lessons.agent_tools("Turk", "user", job)["learn"][1]({"lesson": "Always include the seat map"})
+    check("only a job the user started can save a lesson (not a schedule or a teammate)",
+          blocked.startswith("Not saved") and saved.startswith("Learned") and job.get("learned") == 1)
+    check("corrections and preferences are spotted",
+          all(lessons.is_correction(t) for t in ("no, I meant round trip", "too long", "Next time give me links",
+                                                 "👎 use nonstop", "I prefer window seats", "that's not what I asked"))
+          and not lessons.is_correction("find me flights to London in August"))
+    check("only the user's own messages count",
+          lessons.user_text("Message from the user on Telegram: no, nonstop only") == "no, nonstop only"
+          and lessons.user_text("Message from Saul: no") == "" and lessons.user_text("(Scheduled job, Monday) x") == "")
+
+    real_ask, asked = lessons._ask_quick, []
+    lessons._ask_quick = lambda system, task, label: asked.append(task) or (
+        '{"lessons": [{"text": "Only show nonstop flights", "kind": "preference", "scope": "agent"},'
+        ' {"text": "Book it for me next time", "kind": "preference"}]}')
+    try:
+        worker = lessons.after_job("Turk", "Message from the user: no, nonstop only please", "Here are nonstop ones",
+                                   "Here are flights with 1 stop", {"origin": "user", "learned": 0})
+        worker.join(10)
+        got = [l["text"] for l in lessons.lessons("Turk")]
+        check("a correction turns into a lesson by itself, and a loosening one is still refused",
+              "Only show nonstop flights" in got and not any("Book it" in t for t in got) and "1 stop" in asked[0])
+        check("no reflection when the agent already learned it, or for a scheduled job",
+              lessons.after_job("Turk", "Message from the user: no", "", "", {"origin": "user", "learned": 1}) is None
+              and lessons.after_job("Turk", "(Scheduled job) check", "", "", {"origin": "other", "learned": 0}) is None)
+        for n in range(lessons.CONSOLIDATE_AT):
+            lessons.add("Linus", f"File {distinct(n + 500)} under groceries", source="reflection")
+        lessons._ask_quick = lambda system, task, label: json.dumps({"lessons": [
+            {"text": f"Merged rule {k}", "kind": "how-to", "from": list(range(k * 8 + 1, k * 8 + 9))} for k in range(5)]})
+        tidy = lessons.maybe_consolidate("Linus")
+        tidy.join(10)
+        merged = lessons.lessons("Linus")
+        check("a long list is tidied into fewer lessons, with their strengths added up",
+              len(merged) == 5 and all(l["strength"] == 8 for l in merged) and lessons.maybe_consolidate("Linus") is None)
+    finally:
+        lessons._ask_quick = real_ask
+
+    lid = next(l["id"] for l in lessons.lessons("Turk") if "nonstop" in l["text"])
+    before = next(l["strength"] for l in lessons.lessons("Turk") if l["id"] == lid)
+    lessons.note_reply("Turk", 4242, "flights?", "Here you go", [lid])
+    first = lessons.feedback(4242, "up")
+    lessons.feedback(4242, "up")
+    after = next(l["strength"] for l in lessons.lessons("Turk") if l["id"] == lid)
+    check("👍 strengthens the lessons that answer used, once", first["ok"] and first["agent"] == "Turk" and after == before + 1)
+    lessons.feedback(4242, "down")
+    check("👍/👎 are counted per week, and a changed vote moves", lessons.stats("Turk")["this_week"] == {"up": 0, "down": 1})
+    real_read, messages._read = messages._read, lambda: []
+    try:
+        check("an answer it doesn't know is refused", not lessons.feedback(999999, "up")["ok"])
+    finally:
+        messages._read = real_read
+    listing = lessons.list_text("Turk")
+    check("/lessons shows what an agent learned and how it's rated", "Only show nonstop flights" in listing and "👎 1" in listing)
+    check("Telegram answers get 👍/👎 buttons",
+          [b["callback_data"] for b in telegram_team.feedback_buttons(4242)["inline_keyboard"][0]] == ["fb:4242:up", "fb:4242:down"])
+    added = lessons.dashboard_change({"action": "add", "agent": "Turk", "text": "Prefer morning departures"})
+    lid2 = next(l["id"] for l in lessons.lessons("Turk") if "morning" in l["text"])
+    edited = lessons.dashboard_change({"action": "edit", "agent": "Turk", "id": lid2, "text": "Prefer departures before noon"})
+    edited_text = next(l["text"] for l in lessons.lessons("Turk") if l["id"] == lid2)
+    deleted = lessons.dashboard_change({"action": "delete", "agent": "Turk", "id": lid2})
+    check("lessons can be added, edited and deleted from the dashboard",
+          added["ok"] and edited["ok"] and "noon" in edited_text and deleted["ok"]
+          and not any(l["id"] == lid2 for l in lessons.lessons("Turk")))
+
+    # wired into a standing agent's job: lessons in its instructions, learn only in the user's jobs
+    seen = {}
+
+    class FakeSession:
+        def __init__(self, prompt, allowed, cancelled, log, extra, **kw):
+            seen.update(prompt=prompt, tools=extra)
+
+        def ask(self, history, confirm):
+            seen["learned"] = seen["tools"]["learn"][1]({"lesson": "Use 24-hour times"})
+            return "Done."
+
+        def dispose(self):
+            pass
+
+    real_session, brain.ClaudeCodeSession = brain.ClaudeCodeSession, FakeSession
+    real_definition, standing.definition = standing.definition, lambda name: {"instructions": "Plan trips.", "tools": []}
+    real_notebooks, standing.NOTEBOOKS = standing.NOTEBOOKS, os.path.join(TMP, "lessons-notebooks")
+    real_state, agents.STATE_FILE = agents.STATE_FILE, os.path.join(TMP, "lessons-agents.json")
+    emit, events.emit = events.emit, lambda *a, **d: {}
+    turk = agents.Agent("Turk", "Travel", "Plan trips.", {"kind": "standing"})
+    try:
+        agents._standing_turn(turk, "Message from the user on Telegram: no, use 24-hour times")
+        check("a standing agent's job carries what it learned, and can learn from the user",
+              "Only show nonstop flights" in seen["prompt"] and "learn" in seen["tools"]
+              and seen["learned"].startswith("Learned") and agents._job.ctx["learned"] == 1)
+        agents._standing_turn(turk, "(Scheduled job, Monday 09:00) Check the deal feeds")
+        check("...but a scheduled job can't", seen["learned"].startswith("Not saved"))
+        noted, reflected = [], []
+        real_note, real_after, real_add = lessons.note_reply, lessons.after_job, messages.add
+        lessons.note_reply, lessons.after_job = (lambda *a: noted.append(a)), (lambda *a: reflected.append(a))
+        messages.add = lambda *a, **k: {"id": 99}
+        real_archive, agents.archive.agent_job = agents.archive.agent_job, lambda *a: None
+        try:
+            agents._job.ctx = {"origin": "user", "learned": 0, "used": ["abc"], "previous": "old answer"}
+            agents._post_reply(turk, "Message from the user: too long", "Shorter now.")
+            check("an answer remembers the lessons it used (for 👍/👎) and a correction is learned from",
+                  bool(noted) and noted[0][1] == 99 and noted[0][4] == ["abc"] and bool(reflected)
+                  and reflected[0][3] == "old answer" and agents._job.ctx is None)
+        finally:
+            lessons.note_reply, lessons.after_job, messages.add = real_note, real_after, real_add
+            agents.archive.agent_job = real_archive
+    finally:
+        brain.ClaudeCodeSession, standing.definition, standing.NOTEBOOKS = real_session, real_definition, real_notebooks
+        agents.STATE_FILE, events.emit = real_state, emit
+
+
 if __name__ == "__main__":
     os.environ.pop("JARVIS_QUIET_HOURS", None)
     for name, run in [("Imports", imports), ("Speaker", speaker), ("Keepalive", keepalive),
@@ -745,7 +897,8 @@ if __name__ == "__main__":
                       ("Spending ledger", spending_ledger), ("Claude Code crash", claude_code_crash),
                       ("Documents, prices, downloads", documents_prices_downloads),
                       ("Travel and safety", travel_and_safety), ("Flight scan", flight_scan),
-                      ("Dashboard screenshots", dashboard_screenshots), ("TradeLog import", tradelog_import)]:
+                      ("Dashboard screenshots", dashboard_screenshots), ("TradeLog import", tradelog_import),
+                      ("Agents that learn", agents_that_learn)]:
         section(name, run)
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n{'All checks passed.' if not failures else f'{len(failures)} failed: ' + '; '.join(failures)}", flush=True)

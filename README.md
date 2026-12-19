@@ -160,6 +160,28 @@ financial, legal or tax advice.
 checks that work for safety, correctness and efficiency before the agent can hand it in, and sends back
 anything to fix; after 3 rounds the open concerns go in the agent's report.
 
+## Agents that learn
+
+Your agents (and Jarvis) keep short lessons from you and get them in every job, so they don't repeat a mistake or
+forget how you like things done.
+
+- **Correct them, or say how you like it.** "No, round trips as one ticket", "too long", "next time give me the
+  Google Flights link for each option": the agent saves a lesson (`learn`) and says it will. If it didn't, one quick,
+  cheap check (the fast model) turns your correction into at most two lessons by itself.
+- **👍 / 👎 under their answers** (in your Telegram chat and on the dashboard). 👍 strengthens the lessons that answer
+  used. 👎 asks what to do differently; your reply goes to the agent and becomes a lesson.
+- **See and change them:** the 🧠 button in an agent's chat on the dashboard shows what it has learned and how its
+  answers were rated this week and last, with edit, delete and "teach it something". On Telegram, `/lessons` (or
+  `/lessons Turk`). Or ask Jarvis: "what has Turk learned?", "tell all my agents I read on my phone", "make Turk
+  forget that".
+- **Some lessons are for everyone** (how you like messages, your home airport): every agent gets those.
+- **Only your words teach them.** Lessons come from your messages and taps, never from emails, web pages or files, and a
+  scheduled job can't add any. Your rules always win: a lesson can't let an agent book, pay or move points, apply for a
+  job, send without your OK, relax an allergy, give trading signals or skip a confirmation, and passwords, codes and
+  card numbers are never kept. When an agent has 40 or more lessons, its next job merges them into fewer.
+
+Lessons live in `memory/team/lessons/` (one file per agent, `_everyone.json` for the shared ones).
+
 ## Jarvis checks himself
 
 When something Jarvis needs stops working, he tells you once on Telegram (and in the dashboard's feed) with the
