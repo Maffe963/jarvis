@@ -1,5 +1,6 @@
 anthropic>=0.40.0
 python-dotenv>=1.0.0
+tzdata>=2024.1              # time zones on Windows (the TradeLog import compares Chicago and New York times)
 ddgs>=9.0
 numpy>=1.26
 sounddevice>=0.4.7
