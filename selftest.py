@@ -29,8 +29,16 @@ def check(name: str, ok) -> None:
         failures.append(name)
 
 
+# Sections to leave out, e.g. JARVIS_SELFTEST_SKIP=speaker on a machine with no sound card (the Windows test machine
+# GitHub runs this on for every pull request).
+SKIP = {s.strip().lower() for s in os.environ.get("JARVIS_SELFTEST_SKIP", "").split(",") if s.strip()}
+
+
 def section(name: str, run) -> None:
     print(f"\n== {name}")
+    if any(name.lower().startswith(s) for s in SKIP):
+        print(f"skip {name} (JARVIS_SELFTEST_SKIP)")
+        return
     try:
         run()
     except Exception as e:
