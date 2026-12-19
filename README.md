@@ -66,7 +66,8 @@ replace runs of punctuation or spaces with underscores). Optional `JARVIS_CODEX_
 `JARVIS_CODEX_EFFORT` select the model and default reasoning effort. Task depth takes priority.
 
 Try text mode first. Say or type **Switch to Codex**, ask a question, then **Switch to Claude Code**.
-This changes the conversation until restart or another switch. A coding assignment goes to
+You can also right-click the tray icon or use Dashboard → Setup → Use Codex / Use Claude Code.
+Ask **Which model are you using?** to check. This changes the conversation until restart or another switch. A coding assignment goes to
 the coder's provider regardless of conversation mode. Quick local commands still run locally.
 Setup reports CLI availability. Usage labels Codex token totals by worker. Plan limits and
 the process list remain Claude-specific.

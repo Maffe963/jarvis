@@ -15,6 +15,25 @@ import brain
 from tools.bridge import ToolBridge
 
 
+def find_cli():
+    """Explorer shortcuts don't inherit the Codex desktop app's private PATH."""
+    exe = shutil.which("codex.exe") or shutil.which("codex")
+    if exe or os.name != "nt":
+        return exe
+    try:
+        shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        location = subprocess.check_output(
+            [str(shell), "-NoProfile", "-NonInteractive", "-Command",
+             "(Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1).InstallLocation"],
+            stderr=subprocess.DEVNULL, text=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW).strip()
+        candidate = Path(location) / "app/resources/codex.exe"
+        if location and candidate.is_absolute() and candidate.is_file():
+            return str(candidate)
+    except (OSError, subprocess.SubprocessError, KeyError):
+        pass
+    return None
+
+
 class CodexSession:
     def __init__(self, system_prompt=None, allowed_tools=None, cancelled=None, log=None,
                  extra_tools=None, label="Jarvis", turn_limit=brain.TURN_LIMIT_S, effort=None):
@@ -44,7 +63,7 @@ class CodexSession:
         self.bridge.stop()
 
     def _launch(self):
-        exe = shutil.which("codex.exe") or shutil.which("codex")
+        exe = find_cli()
         if not exe:
             raise brain.BackendError("Install the Codex CLI and sign in to Jarvis's Codex profile.")
         home = Path.home() / ".jarvis-codex"
@@ -59,9 +78,11 @@ class CodexSession:
             cmd.extend(["-c", f"features.{feature}=false"])
         script = str(Path(__file__).with_name("mcp_server.py").resolve())
         for setting in ['web_search="disabled"', 'approval_policy="never"', 'sandbox_mode="read-only"',
-                        "mcp_servers.jarvis.command=" + json.dumps(sys.executable),
+                        "mcp_servers.jarvis.command=" + json.dumps(str(Path(sys.executable).with_name("python.exe")) if sys.executable.lower().endswith("pythonw.exe") else sys.executable),
                         "mcp_servers.jarvis.args=" + json.dumps([script]),
                         'mcp_servers.jarvis.env_vars=["JARVIS_BRIDGE_URL","JARVIS_BRIDGE_TOKEN","JARVIS_TOOL_TIMEOUT"]',
+                        # Only Jarvis dispatches these calls, with per-agent filters and native confirmations.
+                        'mcp_servers.jarvis.default_tools_approval_mode="approve"',
                         'mcp_servers.jarvis.required=true',
                         f'mcp_servers.jarvis.tool_timeout_sec={brain.TOOL_TIMEOUT_S}']:
             cmd.extend(["-c", setting])

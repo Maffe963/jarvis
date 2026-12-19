@@ -48,7 +48,11 @@
   const RENDER = {
     setup(d) {   // every connection, green or red with its fix; settings filled in from here, never shown back
       const mark = ok => ok === true ? "✅" : ok === false ? "⚠️" : "➖";
-      let html = h3("Connections", "checked just now");
+      let html = d.conversation ? h3("Conversation", "switch immediately for this session") +
+        `<div class="card"><button data-provider="codex" ${d.conversation === "codex" ? "disabled" : ""}>Use Codex</button>
+        <button data-provider="claude" ${d.conversation === "claude" ? "disabled" : ""}>Use Claude Code</button>
+        <div class="meta">Active: ${esc(d.conversation)} · Agent assignments stay the same.</div></div>` : "";
+      html += h3("Connections", "checked just now");
       html += (d.checks || []).map(c => `<div class="card"><b>${mark(c.ok)} ${esc(c.name)}</b> <span class="meta">${esc(c.what)}</span>` +
         (c.ok === false && c.fix ? `<div class="meta">To fix it: ${esc(c.fix)}</div>` : "") + `</div>`).join("");
       html += `<div class="card">Sign in: <button data-connect="spotify">Connect Spotify</button> <button data-connect="google">Connect Google Calendar</button>` +
@@ -356,6 +360,14 @@
 
   panel.addEventListener("click", async ev => {
     const env = ev.target.closest("[data-env]"), connect = ev.target.closest("[data-connect]"), restart = ev.target.closest("[data-restart]");
+    const provider = ev.target.closest("[data-provider]");
+    if (provider) {
+      const r = await api("/setup", {action: "provider", provider: provider.dataset.provider});
+      setupMsg = r.error || r.result || "";
+      delete cache.setup;
+      load();
+      return;
+    }
     if (env || connect || restart) {
       const msg = panel.querySelector("#setup-msg");
       let body;

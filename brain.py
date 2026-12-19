@@ -115,6 +115,20 @@ def cancel_task() -> None:
 NEW_MESSAGE = object()  # passed to on_text when Claude starts a new message (e.g. after using a tool)
 
 
+def conversation_provider():
+    if BACKEND != "hybrid":
+        return BACKEND
+    return _get_session().provider
+
+
+def switch_conversation(provider):
+    if BACKEND != "hybrid" or provider not in ("codex", "claude"):
+        raise BackendError("Choose Codex or Claude Code in hybrid mode.")
+    _get_session().switch(provider)
+    name = "Codex" if provider == "codex" else "Claude Code"
+    return f"Switched this conversation to {name}."
+
+
 def think(conversation_history: list[dict], confirm=None, acknowledge=None, on_text=None) -> str:
     """Run one turn. `confirm(question) -> bool` is asked before risky tool calls; without it they're refused.
     `on_text(piece)` receives the reply as it's written (and NEW_MESSAGE between messages)."""
@@ -126,8 +140,9 @@ def think(conversation_history: list[dict], confirm=None, acknowledge=None, on_t
             match = re.fullmatch(r"(?i)\s*(?:switch (?:your brain )?to|use) (codex|claude(?: code)?)[.!? ]*", request)
             if match:
                 provider = match[1].lower().split()[0]
-                session.switch(provider)
-                return f"Switched this conversation to {provider.title()}."
+                return switch_conversation(provider)
+            if re.fullmatch(r"(?i)\s*(?:which|what) (?:provider|brain|model) are you using[?!. ]*", request):
+                return "I'm using " + ("Codex." if session.provider == "codex" else "Claude Code.")
         return session.ask(conversation_history, confirm, acknowledge, on_text)
     system = f"{SYSTEM_PROMPT}{facts.prompt_section()}\n\n{screen_context()}"
     return _think_api(conversation_history, system, confirm, acknowledge, on_text)
@@ -465,6 +480,8 @@ class ClaudeCodeSession:
 def _error_for(detail: str) -> BackendError:
     print(f"[claude code] {detail[:500]}")
     lowered = detail.lower()
+    if "403" in lowered and "your role does not include access" in lowered:
+        return BackendError("Your organization denied Claude Code access. Say switch to Codex in hybrid mode.")
     if "login" in lowered or "auth" in lowered:
         health.claude_failed("signed_out")  # tells the user on Telegram, once
         return BackendError("Claude Code isn't signed in, sir. Run claude in a terminal and use slash login.")

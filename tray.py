@@ -135,8 +135,17 @@ def run(run_voice) -> None:
     listen_for_off_switch()
 
     import pystray
+    import brain
 
     from voice import mic
+
+    def provider_item(name, provider):
+        def choose(icon, item):
+            brain.switch_conversation(provider)
+            icon.update_menu()
+        return pystray.MenuItem(name, choose, radio=True,
+                                checked=lambda item: brain.conversation_provider() == provider,
+                                visible=lambda item: brain.BACKEND == "hybrid")
 
     def redraw():
         icon.icon = _icon_image(mic.muted.is_set())
@@ -146,6 +155,8 @@ def run(run_voice) -> None:
                         "Jarvis (voice off)" if mic.muted.is_set() else "Jarvis", pystray.Menu(
         pystray.MenuItem("Voice activation", lambda icon, item: mic.set_listening(mic.muted.is_set()),
                          checked=lambda item: not mic.muted.is_set()),
+        provider_item("Use Codex", "codex"),
+        provider_item("Use Claude Code", "claude"),
         pystray.MenuItem("Open dashboard", lambda icon, item: _open_dashboard()),
         pystray.MenuItem("Open log", lambda icon, item: os.startfile(LOG_FILE)),
         pystray.MenuItem("Turn Jarvis off", lambda icon, item: turn_off()),

@@ -291,13 +291,15 @@ def setup_status() -> dict:
         if key in PROVIDER_CHOICES:
             item["choices"] = PROVIDER_CHOICES[key][1]
             item["value"] = os.getenv(key, "")
-    active = brain._session.provider if brain._session else brain.BACKEND
+    from codex_session import find_cli
+    active = brain.conversation_provider()
     for cli in ("claude", "codex"):
-        found = bool(shutil.which(cli))
+        found = bool(find_cli() if cli == "codex" else shutil.which(cli))
         rows.append({"name": cli.title() + " CLI", "ok": True if found else None,
                      "what": "Installed (sign-in not checked)" if found else "Not found on PATH", "fix": ""})
     rows.append({"name": "Conversation", "ok": None, "what": active, "fix": ""})
-    return {"checks": rows, "settings": settings, "services": ["spotify", "google"]}
+    return {"checks": rows, "settings": settings, "services": ["spotify", "google"],
+            "conversation": active if brain.BACKEND == "hybrid" else None}
 
 
 def _write_env(key: str, value: str) -> None:
@@ -322,6 +324,12 @@ def _write_env(key: str, value: str) -> None:
 
 def _setup_action(body: dict) -> dict:
     action = body.get("action")
+    if action == "provider":
+        import brain
+        try:
+            return {"ok": True, "result": brain.switch_conversation(body.get("provider"))}
+        except brain.BackendError as exc:
+            return {"error": str(exc)}
     if action == "env":
         key, value = str(body.get("key", "")), str(body.get("value", "")).strip()
         if key not in SETUP_KEYS:

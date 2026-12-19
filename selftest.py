@@ -741,6 +741,11 @@ def dual_provider() -> None:
         brain.think([{"role": "user", "content": "Switch to Codex."}])
         check("switch main conversation only", brain._session.provider == "codex"
               and brain.provider_for("reviewer") == "claude")
+        check("dashboard switch is immediate", server._setup_action({"action": "provider", "provider": "claude"}).get("ok")
+              and brain.conversation_provider() == "claude")
+        check("dashboard rejects unknown provider", "error" in server._setup_action({"action": "provider", "provider": "bad"})
+              and brain.conversation_provider() == "claude")
+        check("local provider query", "Claude Code" in brain.think([{"role": "user", "content": "Which model are you using?"}]))
         with patch.object(server, "_write_env") as write:
             reply = server._setup_action({"action": "env", "key": "JARVIS_BACKEND", "value": "other"})
             check("reject unknown provider settings", "error" in reply and not write.called)
