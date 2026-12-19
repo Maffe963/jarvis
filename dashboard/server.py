@@ -252,6 +252,11 @@ SETUP_KEYS = {
     "TELEGRAM_ALLOWED_USER_ID": ("Your Telegram user ID", "Only this account can control Jarvis", False),
     "DUFFEL_ACCESS_TOKEN": ("Duffel token", "Live flight prices for Turk (search only)", True),
     "ALPHAVANTAGE_API_KEY": ("Alpha Vantage key", "Market data for Frank and Reuben", True),
+    "NOTION_TOKEN": ("Notion token", "Jarvis reads your Notion, never writes: notion.so/profile/integrations > New "
+                     "integration with only Read content > copy its secret here. Then in Notion open your Trading "
+                     "Journal > ••• > Connections > add it (and any other page Jarvis may read)", True),
+    "NOTION_TRADING_JOURNAL": ("Notion Trading Journal link", "Optional: the journal's Notion link (blank = the "
+                               "database called Trading Journal)", False),
     "ELEVENLABS_API_KEY": ("ElevenLabs key", "A more natural voice", True),
     "SPOTIFY_CLIENT_ID": ("Spotify client ID", "Then Connect below", False),
     "GOOGLE_CLIENT_ID": ("Google client ID", "Google Calendar; then Connect below", False),

@@ -732,6 +732,191 @@ def tradelog_import() -> None:
           and nt.align_tags(f2, t2, notion_tags)[:2] == (f2, t2) and tag_fields[0]["options"][0] == "Full target")
 
 
+def notion_reading() -> None:
+    import io
+    import urllib.error
+
+    from dashboard import server
+    from team import standing
+    from tools import health as tools_health
+    from tools import notion, registry
+    from tools import notion_tradelog as nt
+
+    db, page, child = "1f152d60-c1eb-8021-9a1f-e14a78172bc2", "11111111-2222-3333-4444-555555555555", "c" * 32
+    text = lambda t: [{"plain_text": t}]
+    sel = lambda name: {"type": "select", "select": {"name": name} if name else None}
+    multi = lambda *names: {"type": "multi_select", "multi_select": [{"name": n} for n in names]}
+    rich = lambda t: {"type": "rich_text", "rich_text": text(t) if t else []}
+    options = lambda kind, *names: {"type": kind, kind: {"options": [{"name": n} for n in names]}}
+    schema = {"object": "database", "id": db, "url": "https://www.notion.so/x", "title": text("Trading Journal"),
+              "properties": {"Name": {"type": "title", "title": {}}, "Date": {"type": "date", "date": {}},
+                             "Result": options("select", "Win", "Loss", "No Trades Taken", "BE"),
+                             "LS": options("multi_select", "5 min gap", "4 min gap", "PDL"),
+                             "Model?": options("select", "PDI", "Mech"), "Asset?": options("select", "NQ", "MNQ"),
+                             "PO3": options("select", "9:30 pm"), "Fomo?": options("select", "Yes", "No"),
+                             "Did I follow my rules?": options("select", "Yes", "No"),
+                             "Stop Loss": {"type": "number", "number": {}}, "RR": {"type": "rich_text", "rich_text": {}},
+                             "What time?": {"type": "rich_text", "rich_text": {}}}}
+    trade_page = {"id": "aaaa1111-0000-0000-0000-000000000001", "url": "u1", "properties": {
+        "Name": {"type": "title", "title": text("eval (Asia)")}, "Date": {"type": "date", "date": {"start": "2026-12-02"}},
+        "Result": sel("Win"), "LS": multi("5 min gap", "4 min gap"), "Model?": sel("PDI"), "Asset?": sel("NQ"),
+        "PO3": sel("9:30 pm"), "Fomo?": sel("No"), "Stop Loss": {"type": "number", "number": 10}, "RR": rich("1.5"),
+        "What time?": rich("9:42"), "Things to note for next trade": rich("ok")}}
+    no_trade_page = {"id": "aaaa1111-0000-0000-0000-000000000002", "url": "u2", "properties": {
+        "Name": {"type": "title", "title": text("eval")}, "Date": {"type": "date", "date": {"start": "2026-12-03"}},
+        "Result": sel("No Trades Taken"), "LS": multi(), "Model?": sel(None), "Stop Loss": {"type": "number", "number": None},
+        "RR": rich(""), "What time?": rich("")}}
+    sent = []
+
+    class Reply:
+        def __init__(self, data):
+            self.data = json.dumps(data).encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self):
+            return self.data
+
+    def fake(req, timeout=30):
+        body = json.loads(req.data) if req.data else None
+        path = req.full_url.split("/v1", 1)[1]
+        sent.append((req.get_method(), path, body, dict(req.header_items())))
+        if path.startswith("/search"):
+            found = [schema, {"object": "page", "id": page, "url": "https://www.notion.so/p", "last_edited_time": "2026-12-18",
+                              "properties": {"title": {"type": "title", "title": text("Prop firm notes")}}}]
+            kind = ((body or {}).get("filter") or {}).get("value")
+            return Reply({"results": [r for r in found if not kind or r["object"] == kind]})
+        if path.startswith(f"/blocks/{page}/children"):
+            if "start_cursor=c2" in path:
+                return Reply({"results": [{"type": "to_do", "to_do": {"rich_text": text("Journal every trade"), "checked": True}}],
+                              "has_more": False})
+            return Reply({"results": [{"type": "heading_1", "heading_1": {"rich_text": text("Rules")}},
+                                      {"id": child, "type": "bulleted_list_item", "has_children": True,
+                                       "bulleted_list_item": {"rich_text": text("No trading at lunch")}}],
+                          "has_more": True, "next_cursor": "c2"})
+        if path.startswith(f"/blocks/{child}/children"):
+            return Reply({"results": [{"type": "paragraph", "paragraph": {"rich_text": text("even on green days")}}]})
+        if path == f"/pages/{page}":
+            return Reply({"object": "page", "url": "https://www.notion.so/p", "properties": {
+                "Name": {"type": "title", "title": text("Prop firm notes")}, "Tags": multi("rules")}})
+        if path == f"/databases/{db}":
+            return Reply(schema)
+        if path == f"/databases/{db}/query":
+            if (body or {}).get("start_cursor") == "q2":
+                return Reply({"results": [no_trade_page], "has_more": False})
+            return Reply({"results": [trade_page], "has_more": True, "next_cursor": "q2"})
+        if path == "/users/me":
+            return Reply({"name": "Jarvis"})
+        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(b'{"message": "not found"}'))
+
+    def refusing(code):
+        def run(req, timeout=30):
+            raise urllib.error.HTTPError(req.full_url, code, "no", {}, io.BytesIO(b'{"message": "nope"}'))
+        return run
+
+    real_open = notion._urlopen
+    real_env = {k: os.environ.get(k) for k in ("NOTION_TOKEN", "NOTION_TRADING_JOURNAL")}
+    real_session, real_call, real_backups = nt._session, nt._call, nt.BACKUPS
+    notion._urlopen = fake
+    os.environ["NOTION_TOKEN"], os.environ["NOTION_TRADING_JOURNAL"] = "secret_test", ""
+    try:
+        check("a Notion link becomes its id (and a database view's ?v= is ignored)",
+              notion.page_id("https://app.notion.com/p/1f152d60c1eb80219a1fe14a78172bc2?pvs=204") == db
+              and notion.page_id("https://www.notion.so/ws/Trading-Journal-1f152d60c1eb80219a1fe14a78172bc2"
+                                 "?v=20052d60c1eb8094bdaf000cafeaff1e") == db and notion.page_id(db.upper()) == db)
+        found = notion.notion_search("journal")
+        headers = {k.lower(): v for k, v in sent[-1][3].items()}
+        check("Notion search lists pages and databases, marked as information, signed in with the token",
+              "Trading Journal (database" in found and "Prop firm notes (page" in found and found.startswith(notion.UNTRUSTED)
+              and headers.get("authorization") == "Bearer secret_test" and headers.get("notion-version") == notion.VERSION)
+        body = notion.page_text(page)
+        check("a long Notion page is read across pages of blocks, nested blocks included",
+              "# Rules" in body and "• No trading at lunch" in body and "\n  even on green days" in body
+              and "[x] Journal every trade" in body)
+        samples = {"title": {"type": "title", "title": text("Hi")}, "select": sel("Win"), "multi": multi("a", "b"),
+                   "number": {"type": "number", "number": 0}, "checkbox": {"type": "checkbox", "checkbox": False},
+                   "date": {"type": "date", "date": {"start": "2026-12-01", "end": "2026-12-03"}},
+                   "status": {"type": "status", "status": {"name": "Done"}}, "url": {"type": "url", "url": "https://x"},
+                   "formula": {"type": "formula", "formula": {"type": "number", "number": 2.5}},
+                   "empty": {"type": "rich_text", "rich_text": []}, "people": {"type": "people", "people": [{"name": "Matt"}]}}
+        flat = {k: notion.flatten(v) for k, v in samples.items()}
+        check("Notion property values come out as plain values",
+              flat == {"title": "Hi", "select": "Win", "multi": ["a", "b"], "number": 0, "checkbox": False,
+                       "date": "2026-12-01 → 2026-12-03", "status": "Done", "url": "https://x", "formula": 2.5,
+                       "empty": None, "people": ["Matt"]})
+        check("reading a database's link shows its columns and latest rows",
+              "Database: Trading Journal" in notion.notion_read(db) and "eval (Asia)" in notion.notion_read(db))
+        del sent[:]
+        entries, sch = notion.journal("2026-12-01", "2026-12-05")
+        query = next(b for m, pth, b, h in sent if pth == f"/databases/{db}/query")
+        check("the Trading Journal is found by name and read for the days asked, page after page",
+              len(entries) == 2 and query["filter"] == {"and": [{"property": "Date", "date": {"on_or_after": "2026-12-01"}},
+                                                                {"property": "Date", "date": {"on_or_before": "2026-12-05"}}]}
+              and any((b or {}).get("start_cursor") == "q2" for m, pth, b, h in sent))
+        check("journal pages become import entries (lists for tags, empty columns left out)",
+              entries[0]["notion_id"] == trade_page["id"] and entries[0]["Name"] == "eval (Asia)"
+              and entries[0]["Date"] == "2026-12-02" and entries[0]["LS"] == ["5 min gap", "4 min gap"]
+              and entries[0]["Stop Loss"] == 10 and entries[0]["Things to note for next trade"] == "ok"
+              and set(entries[1]) == {"notion_id", "Name", "Date", "Result"})
+        tags = nt.tag_options(sch)
+        check("TradeLog's tag lists come from the journal's own columns",
+              tags.get("LS") == ["5 min gap", "4 min gap", "PDL"] and tags.get("PO3") == ["9:30 pm"]
+              and "Did I follow my rules?" not in tags and "Asset?" not in tags and "Fomo?" not in tags)
+        fields = [{"id": "ls", "name": "LS (Liquidity Sweep)", "type": "multi", "options": ["5 min gap", "PDL"]},
+                  {"id": "stop", "name": "Stop Loss", "type": "number", "options": [], "role": "stop"}]
+        trades = [{"id": "t1", "account": "1", "product": "NQ", "direction": "Long", "entryPrice": 100, "pnl": 50,
+                   "entryTime": "2026-12-02T21:43:00", "dateISO": "2026-12-02", "tz": "America/New_York"}]
+        writes = []
+        nt._session = lambda: ("https://tl", "key", "token", "user1")
+        nt._call = lambda method, path, auth, body=None: (
+            writes.append((method, path)) or [{}] if method == "PATCH"
+            else [{"trades": trades, "prefs": {"fields": fields, "dayNotes": []}, "updated_at": "2026-12-19T00:00:00+00:00"}])
+        nt.BACKUPS = os.path.join(TMP, "tradelog_backups")
+        dry = notion.sync_trading_journal("2026-12-01", "2026-12-05")
+        check("syncing the journal starts with a dry run that writes nothing",
+              "Dry run" in dry and "eval (Asia)" in dry and not writes and not os.path.exists(nt.BACKUPS)
+              and notion.confirmation("sync_trading_journal", {"since": "2026-12-01"}) is None)
+        declined = registry.run_tool("sync_trading_journal", {"since": "2026-12-01", "until": "2026-12-05", "apply": True},
+                                     confirm=lambda q: False)
+        asked = notion.confirmation("sync_trading_journal", {"since": "2026-12-01", "apply": "true"}) or ""
+        check("writing it to TradeLog needs a yes, and says to close TradeLog first",
+              "declined" in declined and not writes and "Close TradeLog in every browser tab" in asked)
+        done = registry.run_tool("sync_trading_journal", {"since": "2026-12-01", "until": "2026-12-05", "apply": True},
+                                 confirm=lambda q: True)
+        check("with a yes it backs TradeLog up and writes it once",
+              "Written" in done and len([w for w in writes if w[0] == "PATCH"]) == 1 and os.listdir(nt.BACKUPS))
+        frank = standing._tradelog_tools(None)
+        said = frank["trading_journal"][1]({"since": "2026-12-01", "until": "2026-12-05"})
+        check("Frank reads the Notion journal, and his trading tools only read",
+              set(frank) == {"tradelog_summary", "tradelog_trades", "trading_journal"}
+              and "eval (Asia)" in said and said.startswith(notion.UNTRUSTED))
+        check("the self-check shows Notion connected", tools_health._notion()[:2] == (True, "connected (Jarvis)"))
+        notion._urlopen = refusing(404)
+        check("a page not shared with Jarvis says how to share it", "Connections" in notion.notion_read(page))
+        notion._urlopen = refusing(401)
+        check("a wrong Notion token says to make a new one", "refused the token" in notion.notion_search("x")
+              and tools_health._notion()[0] is False)
+        os.environ["NOTION_TOKEN"] = ""
+        check("without a token, Notion says it isn't connected",
+              "isn't connected" in notion.notion_search("x") and tools_health._notion()[0] is None)
+        check("the Notion token can be saved from the Setup tab and is never shown back",
+              server.SETUP_KEYS["NOTION_TOKEN"][2] is True and "NOTION_TRADING_JOURNAL" in server.SETUP_KEYS)
+        check("the copied journal file is gone from the repo",
+              not os.path.exists(os.path.join(ROOT, "tools", "notion_trades.json")))
+    finally:
+        notion._urlopen = real_open
+        nt._session, nt._call, nt.BACKUPS = real_session, real_call, real_backups
+        for k, v in real_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 if __name__ == "__main__":
     os.environ.pop("JARVIS_QUIET_HOURS", None)
     for name, run in [("Imports", imports), ("Speaker", speaker), ("Keepalive", keepalive),
@@ -740,7 +925,8 @@ if __name__ == "__main__":
                       ("Spending ledger", spending_ledger), ("Claude Code crash", claude_code_crash),
                       ("Documents, prices, downloads", documents_prices_downloads),
                       ("Travel and safety", travel_and_safety), ("Flight scan", flight_scan),
-                      ("Dashboard screenshots", dashboard_screenshots), ("TradeLog import", tradelog_import)]:
+                      ("Dashboard screenshots", dashboard_screenshots), ("TradeLog import", tradelog_import),
+                      ("Notion", notion_reading)]:
         section(name, run)
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n{'All checks passed.' if not failures else f'{len(failures)} failed: ' + '; '.join(failures)}", flush=True)

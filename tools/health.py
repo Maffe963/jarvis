@@ -21,7 +21,7 @@ CHECK_EVERY_S = 3600
 FIRST_CHECK_S = 60  # after Jarvis starts, so everything has had time to come up
 
 NAMES = {"claude": "Claude", "telegram": "Telegram", "team": "The agent team", "tailscale": "Tailscale",
-         "dashboard": "The dashboard link", "google": "Google Calendar", "spotify": "Spotify"}
+         "dashboard": "The dashboard link", "google": "Google Calendar", "spotify": "Spotify", "notion": "Notion"}
 CLAUDE_FIXES = {
     "signed_out": ("Claude Code is signed out, so I can't think properly (only simple things offline).",
                    "On the PC open PowerShell, run `claude`, type /login and sign in, then /exit. Then send /restart."),
@@ -194,6 +194,22 @@ def _account(name: str) -> tuple[bool | None, str, str]:
     return True, "connected", ""
 
 
+def _notion() -> tuple[bool | None, str, str]:
+    """Notion (read only): not set up (fine), or the token still works (a real call)."""
+    from tools import notion
+
+    if not os.environ.get("NOTION_TOKEN", "").strip():
+        return None, "not connected", "add a Notion token in the dashboard's Setup tab"
+    try:
+        me = notion._call("GET", "/users/me")
+    except notion.NotionError as e:
+        if "refused the token" in str(e):
+            return False, "it refused the token", ("make a new secret at notion.so/profile/integrations and save it "
+                                                    "in the Setup tab")
+        return True, f"couldn't check right now ({e})", ""
+    return True, f"connected ({me.get('name') or 'your integration'})", ""
+
+
 def _claude() -> tuple[bool | None, str, str]:
     known = _state().get("claude")
     return (False, known["what"], known["fix"]) if known else (True, "working", "")
@@ -204,7 +220,8 @@ def check(announce: bool = True) -> list[tuple[str, bool | None, str, str]]:
     your phone."""
     rows = [("claude", *_claude())]
     for key, run in (("telegram", _telegram), ("team", _team), ("tailscale", _tailscale),
-                     ("google", lambda: _account("google")), ("spotify", lambda: _account("spotify"))):
+                     ("google", lambda: _account("google")), ("spotify", lambda: _account("spotify")),
+                     ("notion", _notion)):
         try:
             found = run()
             rows.extend(found if isinstance(found, list) else [(key, *found)])
@@ -212,7 +229,7 @@ def check(announce: bool = True) -> list[tuple[str, bool | None, str, str]]:
             rows.append((key, True, f"couldn't check ({e})", ""))
     if announce:
         for key, good, what, fix in rows:
-            if key in ("claude", "google", "spotify"):
+            if key in ("claude", "google", "spotify", "notion"):
                 continue  # Claude is reported as it's used (brain.py); the sign-ins by the daily check (team/health.py)
             if good is False:
                 problem(key, f"{NAMES[key]}: {what}.", fix)
@@ -265,9 +282,9 @@ def start() -> None:
 TOOLS = [{
     "name": "check_health",
     "description": "Check that everything Jarvis relies on works: Claude (signed in, usage limit), Telegram, the "
-                   "agent team, Tailscale and the dashboard's phone link, Google Calendar, Spotify and Gmail sign-ins, "
-                   "disk space and how the scheduled jobs ran. Use when the user asks for a health check, to check "
-                   "yourself, or whether something is set up or working.",
+                   "agent team, Tailscale and the dashboard's phone link, Google Calendar, Spotify, Notion and Gmail "
+                   "sign-ins, disk space and how the scheduled jobs ran. Use when the user asks for a health check, "
+                   "to check yourself, or whether something is set up or working.",
     "input_schema": {"type": "object", "properties": {}},
 }]
 TOOL_MAP = {"check_health": check_health}

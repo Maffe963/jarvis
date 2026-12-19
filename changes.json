@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-12-19",
+      "title": "Jarvis reads your Notion",
+      "detail": "With a Notion token in the Setup tab, Jarvis can search and read the Notion pages you share with him (read only, never writing). Frank reads your Trading Journal for the why behind your trades, and \"sync my trading journal to TradeLog\" copies the journal onto your matching TradeLog trades: a dry run first, then a yes, with a backup. The import now reads Notion directly, so the copied file with your Nov 30 to Dec 11 entries is gone from the repo."
+    },
+    {
+      "date": "2026-12-19",
       "title": "Every change is tested on Windows first",
       "detail": "Each pull request now runs Jarvis's selftest on a Windows machine on GitHub before it can be merged, so a change can't quietly break Jarvis on your PC. The result shows as a check on the pull request."
     },
