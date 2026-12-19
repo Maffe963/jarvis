@@ -17,7 +17,7 @@ import anthropic
 from brain import NEW_MESSAGE, BackendError, TaskInterrupted, cancel_task, standby_backend, think, warm_up
 from memory import archive
 from memory.conversation import HISTORY_FILE, add_turn, load_history, save_history
-from tools import attention, caveman, health, reminders, upkeep
+from tools import attention, backup, caveman, health, reminders, upkeep
 from tools import offline, quick
 from tools.registry import activity, run_tool, task_cancelled, wait_for_running_tool
 from tools.system import quit_requested, set_announcer, standby_requested
@@ -306,6 +306,7 @@ def run_remote() -> None:
     caveman.start()  # sends the Caveman test's results when it ends
     upkeep.start(busy)  # the 9am morning report and scheduled setup jobs (changes.json)
     health.start()  # checks himself now and hourly; tells the phone when something breaks
+    backup.start()  # encrypted backup of memory/ every night (once a backup password is set)
     exit_when_asked()
     print("Jarvis online (phone only). Message your bot on Telegram. Ctrl+C to quit.")
     try:
@@ -477,6 +478,7 @@ def run_voice() -> None:
     caveman.start()  # sends the Caveman test's results when it ends
     upkeep.start(busy)  # the 9am morning report and scheduled setup jobs (changes.json)
     health.start()  # checks himself now and hourly; tells the phone when something breaks
+    backup.start()  # encrypted backup of memory/ every night (once a backup password is set)
     start_team(lambda msg: attention.deliver(msg, phone=False))  # the team service messages the phone itself
     exit_when_asked()
 

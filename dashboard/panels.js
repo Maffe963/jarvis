@@ -238,6 +238,9 @@
         (d.disk ? kpi(Math.round(d.disk.percent) + "%", `disk · ${d.disk.free_gb} GB free`, pctColor(d.disk.percent)) : "") +
         (d.battery ? kpi(d.battery.percent + "%", d.battery.plugged ? "battery, charging" : "battery", d.battery.percent < 20 ? "var(--bad)" : "") : "") +
         kpi(esc(d.uptime), "since restart") + kpi(d.jarvis_memory_mb >= 1024 ? (d.jarvis_memory_mb / 1024).toFixed(1) + " GB" : d.jarvis_memory_mb + " MB", "RAM Jarvis uses") + "</div>";
+      const b = d.backup;   // the nightly encrypted backup (tools/backup.py); /backup makes one now
+      if (b) html += `<div class="card" style="--c:${!b.on ? "var(--line)" : b.error ? "var(--bad)" : "var(--good)"}">💾 <b>${esc(b.headline)}</b>` +
+        `${b.detail ? ` <span class="meta">· ${esc(b.detail)}</span>` : ""}</div>`;
       const table = (rows, sortBy) => `<table><tr><th>Process</th><th class="num">CPU</th><th class="num">RAM</th></tr>${rows.map(r =>
         `<tr class="${r.jarvis ? "mine" : ""}"><td>${esc(r.label ? `${r.label} (${r.name})` : r.name)} <span class="meta">${r.pid}</span></td>
          <td class="num">${r.cpu.toFixed(1)}%</td><td class="num">${n(r.memory_mb)} MB</td></tr>`).join("")}</table>`;

@@ -1,5 +1,6 @@
-"""Jarvis checking himself: whether Claude, Telegram, the agent team, Tailscale and his connected accounts work,
-and telling you once, on Telegram, the moment something breaks (with the exact fix), and again when it's fixed.
+"""Jarvis checking himself: whether Claude, Telegram, the agent team, Tailscale, his connected accounts and the nightly
+backup work, and telling you once, on Telegram, the moment something breaks (with the exact fix), and again when it's
+fixed.
 
 Claude is checked by use: brain.py reports each failure (signed out, usage limit) and each success, from Jarvis and
 from the team service, so you hear about it the first time it happens, not after the backup brain gives you odd
@@ -21,7 +22,7 @@ CHECK_EVERY_S = 3600
 FIRST_CHECK_S = 60  # after Jarvis starts, so everything has had time to come up
 
 NAMES = {"claude": "Claude", "telegram": "Telegram", "team": "The agent team", "tailscale": "Tailscale",
-         "dashboard": "The dashboard link", "google": "Google Calendar", "spotify": "Spotify"}
+         "dashboard": "The dashboard link", "google": "Google Calendar", "spotify": "Spotify", "backups": "Backups"}
 CLAUDE_FIXES = {
     "signed_out": ("Claude Code is signed out, so I can't think properly (only simple things offline).",
                    "On the PC open PowerShell, run `claude`, type /login and sign in, then /exit. Then send /restart."),
@@ -194,6 +195,25 @@ def _account(name: str) -> tuple[bool | None, str, str]:
     return True, "connected", ""
 
 
+def _backups() -> tuple[bool | None, str, str]:
+    """The nightly encrypted backup (tools/backup.py): off, working, or not worked for 3 days."""
+    from tools import backup
+
+    s = backup.status()
+    if not s["on"]:
+        return None, "off (no backup password yet)", "set a Backup password in the dashboard's Setup tab"
+    fix = ("send /backup to try one now and see what's wrong (and check the Backup folder in the Setup tab, or that "
+           "OneDrive is running)")
+    if s["error"] and not s["last_ok"]:
+        return False, f"none has worked yet ({s['error']})", fix
+    if s["stale"]:
+        return False, (f"the last one that worked was {backup._when(s['last_ok'])}"
+                       + (f" ({s['error']})" if s["error"] else "")), fix
+    if not s["last_ok"]:
+        return True, "the first one runs within a few minutes", ""
+    return True, s["headline"].replace("Last backup: ", "last one "), ""
+
+
 def _claude() -> tuple[bool | None, str, str]:
     known = _state().get("claude")
     return (False, known["what"], known["fix"]) if known else (True, "working", "")
@@ -204,7 +224,8 @@ def check(announce: bool = True) -> list[tuple[str, bool | None, str, str]]:
     your phone."""
     rows = [("claude", *_claude())]
     for key, run in (("telegram", _telegram), ("team", _team), ("tailscale", _tailscale),
-                     ("google", lambda: _account("google")), ("spotify", lambda: _account("spotify"))):
+                     ("google", lambda: _account("google")), ("spotify", lambda: _account("spotify")),
+                     ("backups", _backups)):
         try:
             found = run()
             rows.extend(found if isinstance(found, list) else [(key, *found)])
@@ -266,8 +287,8 @@ TOOLS = [{
     "name": "check_health",
     "description": "Check that everything Jarvis relies on works: Claude (signed in, usage limit), Telegram, the "
                    "agent team, Tailscale and the dashboard's phone link, Google Calendar, Spotify and Gmail sign-ins, "
-                   "disk space and how the scheduled jobs ran. Use when the user asks for a health check, to check "
-                   "yourself, or whether something is set up or working.",
+                   "the nightly backup, disk space and how the scheduled jobs ran. Use when the user asks for a health "
+                   "check, to check yourself, or whether something is set up or working.",
     "input_schema": {"type": "object", "properties": {}},
 }]
 TOOL_MAP = {"check_health": check_health}

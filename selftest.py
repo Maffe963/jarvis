@@ -732,6 +732,104 @@ def tradelog_import() -> None:
           and nt.align_tags(f2, t2, notion_tags)[:2] == (f2, t2) and tag_fields[0]["options"][0] == "Full target")
 
 
+def backups() -> None:
+    from dashboard import server
+    from tools import backup
+    from tools import health as tools_health
+
+    source, out = os.path.join(TMP, "bk-source"), os.path.join(TMP, "bk-out")
+    files = {"memory/facts.json": "[\"parking spot B12\"]", "memory/team/notebooks/rusty.md": "Allergic to peanuts.",
+             "memory/archive/turns.jsonl": "{}\n", "memory/tokens/google.json": "{}", ".env": "A=1\n",
+             "contacts.json": "{}", "memory/models/whisper.bin": "big", "memory/team/worktrees/repo/a.py": "x",
+             "memory/search.db": "index", "memory/jarvis.log": "log", "memory/archive.py": "code",
+             "memory/browser-profile/Cookies": "c", "memory/team/video_cache/t.json": "t"}
+    for rel, text in files.items():
+        os.makedirs(os.path.dirname(os.path.join(source, rel)), exist_ok=True)
+        with open(os.path.join(source, rel), "w", encoding="utf-8") as f:
+            f.write(text)
+    real = backup.STATE_FILE, backup.LOCK_FILE, backup.run
+    backup.STATE_FILE, backup.LOCK_FILE = os.path.join(TMP, "backup.json"), os.path.join(TMP, "backup.lock")
+    secret, where = "correct horse battery", os.path.join(TMP, "bk-dest")
+    saved_env = {k: os.environ.get(k) for k in ("JARVIS_BACKUP_PASSWORD", "JARVIS_BACKUP_DIR")}
+    try:
+        made = backup.make_backup(secret, where, root=source, how_many=2)
+        backup.restore(made["path"], out, secret)
+        got = sorted(os.path.relpath(os.path.join(d, n), out).replace(os.sep, "/")
+                     for d, _, ns in os.walk(out) for n in ns)
+        with open(os.path.join(out, "memory", "team", "notebooks", "rusty.md"), encoding="utf-8") as f:
+            same = f.read() == "Allergic to peanuts."
+        with open(made["path"], "rb") as f:
+            sealed = b"peanuts" not in f.read()
+        check("a backup restores what can't be replaced, and leaves out what can be rebuilt",
+              same and sealed and got == [".env", "BACKUP-INFO.json", "contacts.json", "memory/archive/turns.jsonl",
+                                          "memory/facts.json", "memory/team/notebooks/rusty.md",
+                                          "memory/tokens/google.json"])
+        try:
+            backup.restore(made["path"], os.path.join(TMP, "bk-wrong"), "wrong password!")
+            wrong = False
+        except backup.BackupError as e:
+            wrong = "password" in str(e) and not os.path.exists(os.path.join(TMP, "bk-wrong"))
+        check("a wrong password is refused, and nothing is unpacked", wrong)
+        with open(made["path"], "rb") as f:
+            data = bytearray(f.read())
+        data[len(data) // 2] ^= 1
+        with open(os.path.join(TMP, "changed.jbk"), "wb") as f:
+            f.write(data)
+        try:
+            backup.restore(os.path.join(TMP, "changed.jbk"), os.path.join(TMP, "bk-changed"), secret)
+            caught = False
+        except backup.BackupError as e:
+            caught = "damaged" in str(e) and not os.path.exists(os.path.join(TMP, "bk-changed"))
+        check("a backup that was changed or damaged isn't opened", caught)
+        try:
+            backup.restore(made["path"], out, secret)
+            refused = False
+        except backup.BackupError as e:
+            refused = "already has something" in str(e)
+        check("restoring never unpacks over a folder that has files in it", refused)
+        with open(os.path.join(where, "not-a-backup.txt"), "w") as f:
+            f.write("mine")
+        newest = [backup.make_backup(secret, where, root=source, how_many=2)["path"] for _ in range(3)][-1]
+        kept = sorted(os.listdir(where))
+        check("only the newest backups are kept, and nothing else in the folder is touched",
+              len([k for k in kept if k.endswith(".jbk")]) == 2 and "not-a-backup.txt" in kept
+              and os.path.exists(newest))
+
+        os.environ["JARVIS_BACKUP_PASSWORD"] = ""
+        os.environ["JARVIS_BACKUP_DIR"] = os.path.join(TMP, "bk-off")
+        check("without a backup password nothing is backed up, and it says how to turn them on",
+              "Setup tab" in backup.run() and not os.path.exists(os.path.join(TMP, "bk-off"))
+              and not backup.status()["on"] and tools_health._backups()[0] is None)
+        os.environ["JARVIS_BACKUP_PASSWORD"] = secret
+        ran = []
+        backup.run = lambda why="": ran.append(why) or "ok"
+        backup._update(last_ok=time.time() - 3600, last_try=time.time() - 3600, night="")
+        backup._tick(datetime.now().replace(hour=23, minute=59))
+        nightly_skipped = not ran
+        backup._update(last_ok=time.time() - 30 * 3600, last_try=time.time() - 30 * 3600, night="")
+        backup._tick(datetime.now().replace(hour=23, minute=59))
+        check("the nightly backup runs once a night, and not right after one that worked",
+              nightly_skipped and len(ran) == 1)
+        backup._update(last_ok=time.time() - 4 * 86400, last_error="", last_error_at=0)
+        check("/health warns when no backup has worked for 3 days", tools_health._backups()[0] is False)
+        real_env, server.ENV_FILE = server.ENV_FILE, os.path.join(TMP, "backup-test.env")
+        try:
+            check("the Setup tab won't save a backup password .env would read back differently, or a short one",
+                  "error" in server._setup_action({"action": "env", "key": "JARVIS_BACKUP_PASSWORD", "value": "short"})
+                  and "error" in server._setup_action({"action": "env", "key": "JARVIS_BACKUP_PASSWORD",
+                                                       "value": "long enough #really"})
+                  and not os.path.exists(server.ENV_FILE))
+        finally:
+            server.ENV_FILE = real_env
+    finally:
+        backup.STATE_FILE, backup.LOCK_FILE, backup.run = real
+        for k, v in saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 if __name__ == "__main__":
     os.environ.pop("JARVIS_QUIET_HOURS", None)
     for name, run in [("Imports", imports), ("Speaker", speaker), ("Keepalive", keepalive),
@@ -740,7 +838,8 @@ if __name__ == "__main__":
                       ("Spending ledger", spending_ledger), ("Claude Code crash", claude_code_crash),
                       ("Documents, prices, downloads", documents_prices_downloads),
                       ("Travel and safety", travel_and_safety), ("Flight scan", flight_scan),
-                      ("Dashboard screenshots", dashboard_screenshots), ("TradeLog import", tradelog_import)]:
+                      ("Dashboard screenshots", dashboard_screenshots), ("TradeLog import", tradelog_import),
+                      ("Backups", backups)]:
         section(name, run)
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n{'All checks passed.' if not failures else f'{len(failures)} failed: ' + '; '.join(failures)}", flush=True)
