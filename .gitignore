@@ -43,3 +43,6 @@ memory/sent/
 memory/dashboard_chat.jsonl*
 memory/flights_calendar.png
 memory/tradelog_backups/
+memory/learning.sqlite3*
+memory/made.jsonl
+tools/notion_trades.json

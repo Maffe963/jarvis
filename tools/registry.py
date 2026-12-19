@@ -6,7 +6,7 @@ from tools import (attention, background, browser, desktop, documents, facts, fi
                    phone, projects, reminders, spotify, ui, updater, voice_settings, watch, watchers, weather)
 from tools.files import (grant_folder_access, list_files, list_folder_access, read_file,
                          revoke_folder_access, write_file)
-from memory import search as memory_search
+from memory import learning, search as memory_search
 from tools import search
 from tools.search import web_search
 from tools.system import SYSTEM_TOOL_MAP, SYSTEM_TOOLS, needs_confirmation
@@ -268,8 +268,10 @@ def run_tool(name: str, inputs: dict, confirm=None, acknowledge=None, cancelled:
     try:
         with _running:
             result = func(**inputs)
+        learning.outcome(name, False)
         summary = result if isinstance(result, str) else "looked at the screen"
         log.append(f"{name}: {summary.splitlines()[0][:100] if summary else 'done'}")
         return result if isinstance(result, list) else str(result)  # a list is content blocks (e.g. an image)
     except Exception as e:
+        learning.outcome(name, True)
         return f"Tool error: {e}"

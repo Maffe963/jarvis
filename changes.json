@@ -3,6 +3,16 @@
   "done": [
     {
       "date": "2026-12-19",
+      "title": "Keep the newest screenshot during bursts",
+      "detail": "Screenshots taken in the same second now sort by capture time. Local journal data is excluded from future commits on this branch."
+    },
+    {
+      "date": "2026-12-19",
+      "title": "Brain learns from preferences and corrections",
+      "detail": "Review lessons in Brain, teach an agent or project, or pause automatic learning. Relevant lessons follow you across providers. Voice, phone and dashboard now replay their own conversations."
+    },
+    {
+      "date": "2026-12-19",
       "title": "Four moving worlds for the dashboard",
       "detail": "Choose Sky Islands, Midnight City, Wildlife Reserve or Port Azure. Agents fly airships, drive through the city, roam the reserve or navigate the harbor in 3D."
     },

@@ -15,7 +15,7 @@ quiet.install()  # no console windows for the programs Jarvis runs in the backgr
 import anthropic
 
 from brain import NEW_MESSAGE, BackendError, TaskInterrupted, cancel_task, standby_backend, think, warm_up
-from memory import archive
+from memory import archive, learning
 from memory.conversation import HISTORY_FILE, add_turn, load_history, save_history
 from tools import attention, caveman, health, reminders, upkeep
 from tools import offline, quick
@@ -205,6 +205,15 @@ def _respond(history: list[dict], user_text: str, confirm, say, history_file: st
             acknowledged.append(f"Yes sir, {phrase}.")
             say(acknowledged[0])
 
+    channel = archive.SOURCES.get(os.path.basename(history_file), "text")
+    raw = learning.user_text(user_text)
+    learned = learning.capture(raw, channel)
+    if learned and learning.EXPLICIT.match(raw.strip()):
+        response = "Saved in Brain: " + learned
+        history = add_turn(history, "assistant", response)
+        save_history(history, history_file)
+        return history, response
+
     # Common simple commands ("pause", "volume up", "what time is it") are done instantly, without Claude.
     instant = quick.match(user_text.rsplit("]\n", 1)[-1])  # (phone messages start with a [note])
     if instant:
@@ -220,7 +229,7 @@ def _respond(history: list[dict], user_text: str, confirm, say, history_file: st
         return history, response
 
     try:
-        response = think(history, confirm, acknowledge, on_text)
+        response = think(history, confirm, acknowledge, on_text, channel=channel)
         response = response.replace("[done]", "").strip()
         if not response and not acknowledged:
             response = "Done, sir."

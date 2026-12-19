@@ -706,6 +706,31 @@
     --step-line:var(--line); --node-label:var(--text); --node-sub:var(--muted); --node-font:700 14px var(--font);
   }
   body:is(.skyports,.crossroads,.reserve,.tidewater) button:is(.danger,.good){ color:white }
+  #views button {padding-inline:6px}
+  #views {flex-wrap:wrap}
+  .brainbox, #brain-editor {border:1px solid var(--line);background:var(--item-bg);border-radius:var(--radius-lg);color:var(--text);padding:15px}
+  .brainbox {background:linear-gradient(115deg,color-mix(in srgb,var(--accent) 10%,var(--panel)),var(--panel))}
+  .bhead,.brain-tools,.bstats {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .bhead,.bstats {justify-content:space-between;margin-bottom:8px}
+  .bhead small {font:700 11px var(--font);color:var(--accent);text-transform:uppercase;letter-spacing:.08em}
+  .bstats {margin:13px 0 0;padding-top:10px;border-top:var(--border);font-size:12px}
+  .bstats b {font-size:18px}
+  .brain-tools {margin:10px 0}
+  .brain-copy {font-size:15px;margin:6px 0;overflow-wrap:anywhere}
+  #panel .brain-note.paused {opacity:.72}
+  #panel .brain-note .brain-tools {margin-bottom:0}
+  #panel [data-learn],#panel .card [data-learn] {font:600 12px var(--font);cursor:pointer;padding:6px 10px;border-radius:var(--radius);border:var(--border);background:var(--chip-bg);color:var(--text)}
+  #panel [data-learn=add],#panel [data-learn]:hover {background:var(--accent);color:var(--accent-text)}
+  #panel .card [data-learn=delete] {margin-left:auto;color:var(--bad)}
+  #brain-editor {width:min(430px,90vw);background:var(--panel)}
+  #brain-editor::backdrop {background:#0009}
+  #teach {display:grid;gap:12px;font:14px var(--font)}
+  #teach h2 {margin:0;color:var(--accent)}
+  #teach :is(input,textarea,select) {box-sizing:border-box;width:100%;margin-top:6px;font:inherit;padding:10px;background:var(--input-bg);color:var(--input-text);border:var(--input-border);border-radius:var(--radius)}
+  #teach output {color:var(--bad)}
+  #teach .brain-tools {justify-content:end;margin:0}
+  #teach button {cursor:pointer;padding:8px 15px;border-radius:var(--radius);border:var(--border);color:var(--text);background:var(--chip-bg)}
+  #teach [type=submit] {background:var(--accent);color:var(--accent-text)}
 </style>
 <meta name="theme-color" content="#0b0f14">
 <script>{   // installable as an app (Chrome/Edge: Install; phone: Add to Home Screen)
@@ -759,6 +784,17 @@
     <div id="panel"></div>
   </aside>
 </main>
+<dialog id="brain-editor">
+  <form id="teach">
+    <h2>Teach Jarvis</h2>
+    <label>Apply to<select name="kind"><option value="all">General</option><option value="project">Project</option><option value="agent">Agent</option></select></label>
+    <input name="targetName" maxlength="48" placeholder="Agent or project name" aria-label="Name" hidden>
+    <label>Preference or lesson<textarea name="lesson" maxlength="280" minlength="3" rows="4" required placeholder="When reviewing trades, show the largest mistake first."></textarea></label>
+    <div>Keep secrets out. A new preference for the same setting can replace an older one.</div>
+    <output role="alert"></output>
+    <div class="brain-tools"><button type="button" data-cancel>Cancel</button><button type="submit">Save lesson</button></div>
+  </form>
+</dialog>
 <footer>
   <div class="chips-row" id="cmd-files"></div>
   <label class="attach" title="Attach files (or drop them on the page, or paste an image)"><input type="file" id="cmd-pick" multiple hidden><span class="emoji">📎</span></label>

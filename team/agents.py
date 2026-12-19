@@ -416,7 +416,8 @@ class Agent:
             allowed = {"web_search"}  # everything else it does goes through its workspace's tools
         model, effort = brain.tier("deep" if self.kind in ("coder", "reviewer") else self.depth)
         self.session = brain.RoutedSession(self.kind, prompt, allowed, self.cancelled, self.log, self._tools(),
-                                               label=self.name, turn_limit=brain.WORK_TURN_LIMIT_S,
+                                               label=self.name, project=(self.workspace or {}).get("repo", ""),
+                                               turn_limit=brain.WORK_TURN_LIMIT_S,
                                                model=model, effort=effort)
         if not resumed or not self.history:
             message = f"Your task from the user (via Jarvis):\n{self.task}"
@@ -761,6 +762,9 @@ def deliver(sender: str, to: str, text: str, via: str = "") -> str:
     if target is None or target.status in FINISHED:
         names = ", ".join(a.name for a in active()) or "none"
         return f"No active teammate called '{to}'. Active: {names}."
+    if sender_id == "user" and via in ("dashboard", "telegram"):
+        from memory import learning
+        learning.capture(text, via, target.name)
     logged = messages.add(sender_name, sender_id, target.name, target.id, text, via=via)
     events.emit("message", sender=sender_id, to=target.id, text=text, msg=logged["id"], via=via)
     where = {"telegram": " on Telegram", "dashboard": " on the dashboard"}.get(via, " via Jarvis")

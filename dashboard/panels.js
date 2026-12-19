@@ -3,14 +3,14 @@
 // esc() and openDrawer(). Four tabs; each shows one or more parts, and each part is fetched from /insights when
 // shown and refreshed at its own pace while it stays open.
 (() => {
-  const VIEWS = [["chat", "Chat"], ["feed", "Now"], ["agents", "Agents"], ["usage", "Usage"], ["system", "System"], ["setup", "Setup"]];
+  const VIEWS = [["chat", "Chat"], ["feed", "Now"], ["agents", "Agents"], ["usage", "Usage"], ["brain", "Brain"], ["system", "System"], ["setup", "Setup"]];
   const OWN = ["feed", "chat"];   // views that draw themselves (the feed here, the chat in chat.js), not from PARTS
-  const PARTS = { agents: ["board", "tasks", "projects", "sessions"], usage: ["usage"], system: ["system", "memory", "changes"],
+  const PARTS = { agents: ["board", "tasks", "projects", "sessions"], usage: ["usage"], brain: ["brain"], system: ["system", "memory", "changes"],
                   setup: ["setup"] };
   const TITLES = { board: "What everyone's doing", tasks: "Tasks", projects: "Projects", sessions: "Claude Code sessions",
                    system: "PC", memory: "Memory", changes: "Changes", setup: "Setup" };
   const OLD = { tasks: "agents", sessions: "agents", projects: "agents", memory: "system", changes: "system" };  // saved views from before
-  const REFRESH = { board: 5000, tasks: 5000, sessions: 8000, usage: 30000, projects: 30000, system: 3000, memory: 20000, changes: 60000, setup: 10 * 60000 };
+  const REFRESH = { board: 5000, tasks: 5000, sessions: 8000, usage: 30000, brain: 15000, projects: 30000, system: 3000, memory: 20000, changes: 60000, setup: 10 * 60000 };
   const cache = {};   // part -> { data, at }: a part is refetched only when its own refresh time is up
   const aside = document.querySelector("aside"), nav = document.getElementById("views"), panel = document.getElementById("panel");
   let view = "feed", timer = null, wide = false;
@@ -46,6 +46,33 @@
 
   // ---------- views ----------
   const RENDER = {
+    brain(d) {
+      const count = d.notes.filter(x => x.enabled).length;
+      let html = `<div class="brainbox">
+        <div class="bhead"><b>Learning ${d.auto ? "on" : "paused"}</b>
+        <button data-learn="auto">${d.auto ? "Pause learning" : "Resume"}</button></div>
+        <div class="meta">${d.auto ? "Clear preferences apply immediately. Brief feedback needs two separate signals." : "New preferences require an explicit request. Existing lessons still apply."}</div>
+        <div class="bstats"><span><b>${count}</b> active</span><span><b>${d.notes.length-count}</b> paused</span>
+        <span><b>${n(d.notes.reduce((sum,x)=>sum+x.hits,0))}</b> recalls</span></div></div>
+        <div class="brain-tools"><button data-learn="add">+ Teach Jarvis</button>
+        <button data-learn="refresh">Refresh</button></div>
+        <div class="meta">Stored on this PC. Relevant lessons go to the selected provider. Deleting a lesson leaves chat archives intact.</div>`;
+      if (d.failures.length) html += h3("Repeated tool errors", "last 24 hours") + d.failures.map(f =>
+        `<div class="card"><b>${esc(f.tool)}</b> · ${f.count} exceptions<div class="meta">Jarvis will check prerequisites on related requests. Clears after success.</div></div>`).join("");
+      html += h3("Lessons", "newest first");
+      if (!d.notes.length) html += none('Try “I prefer concise answers” or “For TradeLog, always test imports with sample data.”');
+      html += d.notes.map(x=>`<div class="card brain-note${x.enabled ? "" : " paused"}">
+        <div class="bhead"><small>${esc(x.scope==="all"?"General":x.scope.replace(":", " · "))}</small>
+          <span class="meta">${x.enabled?"Active":"Paused"}</span></div>
+        <div class="brain-copy">${esc(x.text)}</div>
+        <div class="meta">${esc(x.reason)} · ${esc(x.source)} · ${esc(when(x.updated*1000))}</div>
+        <div class="meta">${x.evidence} signal${x.evidence===1?"":"s"} · ${x.hits} recall${x.hits===1?"":"s"}${x.last_used?" · last "+esc(when(x.last_used*1000)):""}</div>
+        <div class="brain-tools"><button data-learn="edit" data-note="${x.id}">Edit</button>
+        <button data-learn="toggle" data-note="${x.id}">${x.enabled?"Pause":"Enable"}</button>
+        <button data-learn="delete" data-note="${x.id}">Delete</button></div></div>`).join("");
+      return html;
+    },
+
     setup(d) {   // every connection, green or red with its fix; settings filled in from here, never shown back
       const mark = ok => ok === true ? "✅" : ok === false ? "⚠️" : "➖";
       let html = d.conversation ? h3("Conversation", "switch immediately for this session") +
@@ -379,7 +406,60 @@
     window.dispatchEvent(new Event("resize"));
   });
 
+  const teach=document.getElementById("teach");
+  teach.elements.kind.onchange=()=>{teach.elements.targetName.hidden=teach.elements.kind.value==="all";};
+  teach.querySelector("[data-cancel]").onclick=()=>teach.closest("dialog").close();
+  teach.onsubmit=async ev=>{
+    ev.preventDefault();
+    const id=Number(teach.dataset.id), kind=teach.elements.kind.value;
+    const target=teach.elements.targetName.value.trim();
+    const out=teach.querySelector("output"), save=teach.querySelector("[type=submit]");
+    if(kind!=="all" && !target){out.textContent="Enter an agent or project name.";return;}
+    save.disabled=true;
+    try{
+      const r=await api("/brain",{action:id?"edit":"add",id,scope:kind==="all"?"all":kind+":"+target,text:teach.elements.lesson.value.trim()});
+      if(!r.ok){out.textContent=r.error || "Could not save.";return;}
+      teach.closest("dialog").close();
+      delete cache.brain;load();
+    }catch{out.textContent="Could not reach Jarvis.";}
+    finally{save.disabled=false;}
+  };
+
   panel.addEventListener("click", async ev => {
+    const learn = ev.target.closest("[data-learn]");
+    if (learn) {
+      const action = learn.dataset.learn, id = Number(learn.dataset.note), data = cache.brain?.data;
+      const note = data?.notes.find(x=>x.id === id);
+      if (!data) return;
+      if (["add","edit"].includes(action)) {
+        const form = document.getElementById("teach");
+        form.reset();
+        form.dataset.id=note?.id || "";
+        form.elements.lesson.value=note?.text || "";
+        const [kind,name]= (note?.scope||"all").split(":");
+        form.elements.kind.value=kind;
+        form.elements.kind.disabled=!!note;
+        form.elements.targetName.value=name||"";
+        form.elements.targetName.hidden=kind==="all";
+        form.elements.targetName.disabled=!!note;
+        form.querySelector("h2").textContent=note?"Edit lesson":"Teach Jarvis";
+        form.querySelector("output").textContent="";
+        form.closest("dialog").showModal();
+        form.elements.lesson.focus();
+        return;
+      }
+      if (action==="delete" && !confirm("Delete this lesson from Brain? Your conversation history will remain."))return;
+      if(action!=="refresh"){
+        learn.disabled=true;
+        try{
+          const r=await api("/brain",{action,id,enabled:!data.auto});
+          if(!r.ok){alert(r.error || "Could not save.");return;}
+        }catch{alert("Could not reach Jarvis.");return;}
+        finally{learn.disabled=false;}
+      }
+      delete cache.brain; load(); return;
+    }
+
     const env = ev.target.closest("[data-env]"), connect = ev.target.closest("[data-connect]"), restart = ev.target.closest("[data-restart]");
     const provider = ev.target.closest("[data-provider]");
     if (provider) {

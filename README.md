@@ -1,5 +1,18 @@
 # Jarvis
 
+## Brain
+
+Open **Brain** to see, edit, pause or delete lessons. Choose an agent or project to limit a rule.
+Try “I prefer concise answers” or tell a specific agent “For weekly reviews, always show drawdown first.”
+Two “shorter, please” corrections at least ten seconds apart within two weeks can set a default.
+Use “just this time” for a one-off. Pausing automatic learning still allows “remember this” with a lesson.
+
+Agents can reuse fixed strategies after a revised search succeeds, a folder listing helps recover a
+missing file, or a failed check passes after an edit. These signals show recovery and don't prove causation.
+Jarvis stores lessons in local memory/learning.sqlite3. Relevant text goes to the active provider as context.
+Keep secrets out of lessons. Removing a lesson leaves chat history, older facts and agent notebooks intact.
+Learning grants no new permissions and does not retrain the model.
+
 A voice assistant for your Windows PC. Say "hey Jarvis", then ask it to open apps, switch windows,
 control media and volume, set timers, check system status, search the web, or work with files.
 

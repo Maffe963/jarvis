@@ -167,7 +167,7 @@ def share_screenshot(jpeg: bytes, caption: str = "") -> None:
     """Show a screenshot in the dashboard's feed too (kept in memory/screenshots, the newest 40)."""
     try:
         os.makedirs(SHOTS_DIR, exist_ok=True)
-        name = f"shot-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.randbelow(10**6)}.jpg"
+        name = f"shot-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns()}{secrets.randbelow(10**6):06d}.jpg"
         with open(os.path.join(SHOTS_DIR, name), "wb") as f:
             f.write(jpeg)
         for old in sorted(n for n in os.listdir(SHOTS_DIR) if SHOT_NAME.match(n))[:-KEEP_SHOTS]:
@@ -925,6 +925,15 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"result": client.message_agent(body.get("agent", ""), body.get("text", ""), "dashboard")})
         elif path == "/stop":
             self._json({"result": client.stop_agent(body.get("agent", ""))})
+        elif path == "/brain":
+            from memory import learning
+            import sqlite3
+            try:
+                self._json(learning.manage(body))
+            except (ValueError, TypeError, sqlite3.IntegrityError):
+                self._json({"error": "Check the scope and lesson. Use one non-sensitive line, up to 280 characters."}, 400)
+            except (OSError, sqlite3.Error):
+                self._json({"error": "Memory unavailable. Try again shortly."}, 503)
         elif path == "/theme":
             self._json({"result": set_theme(body.get("theme", ""))})
         elif path == "/announce" and body.get("text", "").strip():  # claude_hooks.py: the user's Claude Code needs them

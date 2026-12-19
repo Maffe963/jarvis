@@ -9,6 +9,7 @@ import secrets
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from memory.learning import Experience
 from tools import made
 from tools.registry import TOOLS, run_tool
 
@@ -18,6 +19,7 @@ class ToolBridge:
                  log: list[str] | None = None, extra: dict | None = None, label: str = "Jarvis") -> None:
         """`allowed`: tool names this session may use (None = all). `cancelled` / `log`: see run_tool.
         `extra`: {name: (schema, handler(inputs) -> str)} tools only this session has (e.g. an agent's own)."""
+        self.experience = Experience(label)
         self.token = secrets.token_urlsafe(32)
         self.allowed, self.cancelled, self.log = allowed, cancelled, log
         self.label = label  # whose session: files its tools make are logged as theirs (tools/made.py)
@@ -61,6 +63,7 @@ class ToolBridge:
                         result = extra[body["name"]][1](body.get("input") or {})
                     except Exception as e:
                         result = f"Tool error: {e}"
+                    bridge.experience.record(body["name"], body.get("input") or {}, result)
                     made.note(bridge.label, body["name"], result)
                     self._reply({"result": result})
                     return
@@ -70,6 +73,7 @@ class ToolBridge:
                 with bridge._lock:
                     result = run_tool(body["name"], body.get("input") or {}, bridge.confirm, bridge.acknowledge,
                                       bridge.cancelled, bridge.log)
+                bridge.experience.record(body["name"], body.get("input") or {}, result)
                 made.note(bridge.label, body["name"], result)
                 self._reply({"result": result})
 

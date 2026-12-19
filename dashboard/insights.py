@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 
 import psutil
 
+from memory import learning
 from memory.conversation import HISTORY_FILE
 from team import coding, messages, standing
 from tools import background, caveman, facts, lists, reminders, upkeep, usage
@@ -489,7 +490,7 @@ def setup() -> dict:
     return server.setup_status()
 
 
-PLAIN = {"usage": usage_report, "system": system, "memory": memory, "summary": summary, "changes": upkeep.overview,
+PLAIN = {"brain": learning.overview, "usage": usage_report, "system": system, "memory": memory, "summary": summary, "changes": upkeep.overview,
          "setup": setup}
 
 
