@@ -415,7 +415,7 @@ class Agent:
             prompt += CODER_GUIDE.format(**self.workspace)
             allowed = {"web_search"}  # everything else it does goes through its workspace's tools
         model, effort = brain.tier("deep" if self.kind in ("coder", "reviewer") else self.depth)
-        self.session = brain.ClaudeCodeSession(prompt, allowed, self.cancelled, self.log, self._tools(),
+        self.session = brain.RoutedSession(self.kind, prompt, allowed, self.cancelled, self.log, self._tools(),
                                                label=self.name, turn_limit=brain.WORK_TURN_LIMIT_S,
                                                model=model, effort=effort)
         if not resumed or not self.history:
@@ -504,7 +504,7 @@ def _standing_turn(agent: "Agent", message: str, lane: bool = False) -> str:
                                     team=team, today=time.strftime("%A, %B %d, %Y")) + STYLE + LINKS
     allowed = set(spec.get("tools", [])) & background.ALLOWED | EVERY_AGENT  # never more than task agents get
     model, effort = brain.tier(job_depth(spec, message))
-    session = brain.ClaudeCodeSession(prompt, allowed, agent.cancelled, agent.log, agent._tools(),
+    session = brain.RoutedSession(agent.kind, prompt, allowed, agent.cancelled, agent.log, agent._tools(),
                                       label=agent.name, model=spec.get("model") or model,
                                       turn_limit=brain.WORK_TURN_LIMIT_S, effort=effort)
     if lane:

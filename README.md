@@ -9,7 +9,7 @@ control media and volume, set timers, check system status, search the web, or wo
 |---|---|---|
 | Wake word ("hey Jarvis") | Your PC | openWakeWord, offline |
 | Speech to text | Your PC | faster-whisper `base.en`, offline |
-| Understanding and tool use | Claude | Through Claude Code on your Claude plan, or the Anthropic API |
+| Understanding and tool use | Claude or Codex | Claude Code, Codex CLI, hybrid or Anthropic API |
 | PC control tools | Your PC | `tools/` |
 | Voice | Your PC | Windows' built-in voice, or ElevenLabs if you add a key |
 
@@ -24,13 +24,60 @@ python -m venv .venv
 copy .env.example .env
 ```
 
-Then choose how Jarvis reaches Claude in `.env`:
+Then choose how Jarvis connects in `.env`:
 
 - `JARVIS_BACKEND=subscription` (default): uses [Claude Code](https://claude.com/claude-code), signed
   in with your Claude plan. Install it, run `claude` once and sign in with `/login`. Usage counts
   against your plan's limits. Jarvis keeps one Claude Code process running, so replies take about
   1 to 3 seconds.
 - `JARVIS_BACKEND=api`: uses `ANTHROPIC_API_KEY` from console.anthropic.com, billed per request.
+
+### Use Claude Code and Codex together on Windows
+
+Install both CLIs and verify that `claude --version` and `codex --version` work.
+Use a current Codex CLI with app-server support. In a **new PowerShell window**, sign in once:
+
+```powershell
+$env:CODEX_HOME = "$HOME\.jarvis-codex"
+New-Item -ItemType Directory -Force $env:CODEX_HOME
+codex login
+codex login status
+```
+
+Choose ChatGPT. Close that window after login. Keep this profile dedicated to Jarvis
+without extra tools, plugins or instructions. Jarvis uses a temporary working folder,
+read-only sandbox, disabled shell and the existing Jarvis MCP bridge. It requires ChatGPT
+authentication and does not pass your API keys to Codex. Usage counts against your plan.
+
+Set `JARVIS_BACKEND=hybrid` in .env or Dashboard → Setup. Restart Jarvis **and the team
+service** after changing settings. Existing .env files retain their mode. Use `codex` for
+Codex throughout or `subscription` to return to Claude Code. The original `api` mode
+keeps its Anthropic API conversation and Claude Code team.
+
+| Hybrid setting | Default | Applies to |
+| --- | --- | --- |
+| JARVIS_DEFAULT_PROVIDER | claude | Conversation, general and standing agents |
+| JARVIS_CODING_PROVIDER | codex | Coder agents in the existing project workspace |
+| JARVIS_REVIEW_PROVIDER | claude | Reviewer agents |
+| JARVIS_BACKGROUND_PROVIDER | claude | Background jobs |
+
+Override an individual agent with e.g. `JARVIS_AGENT_FRANK_PROVIDER=codex` (uppercase name,
+replace runs of punctuation or spaces with underscores). Optional `JARVIS_CODEX_MODEL` and
+`JARVIS_CODEX_EFFORT` select the model and default reasoning effort. Task depth takes priority.
+
+Try text mode first. Say or type **Switch to Codex**, ask a question, then **Switch to Claude Code**.
+This changes the conversation until restart or another switch. A coding assignment goes to
+the coder's provider regardless of conversation mode. Quick local commands still run locally.
+Setup reports CLI availability. Usage labels Codex token totals by worker. Plan limits and
+the process list remain Claude-specific.
+
+Switching sends recent conversation, saved facts and current window context to the selected
+provider. Each agent receives its own task context and permitted tools. Optional
+`JARVIS_AUTO_FALLBACK=true` allows one handover on a recognized quota error in hybrid mode.
+It shares context with the other provider and keeps that provider for this session.
+After any tool call or streamed text in the turn, or on cancellation or uncertain failure,
+Jarvis stops instead of retrying with the other provider. Check progress before resuming.
+
 
 ## Running
 
@@ -333,8 +380,8 @@ draft. It needs one repository secret: run `claude setup-token` and add the toke
 ## Layout
 
 - `main.py`: voice and text loops, confirmations
-- `brain.py`: talks to Claude (API or Claude Code)
-- `mcp_server.py`, `tools/bridge.py`: let Claude Code call Jarvis's tools in subscription mode
+- `brain.py`: routes conversations and workers to Claude or Codex
+- `mcp_server.py`, `tools/bridge.py`: connect Claude Code and Codex to Jarvis tools
 - `tools/`: everything Jarvis can do (`registry.py` lists them)
 - `team_service.py`, `team/`: the agent team, its message log and its Telegram topics; `team/client.py` is
   Jarvis's side of it

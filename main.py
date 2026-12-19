@@ -238,7 +238,7 @@ def _respond(history: list[dict], user_text: str, confirm, say, history_file: st
             anthropic.RateLimitError: "I'm being rate limited, sir. Give me a moment and try again.",
             anthropic.APIConnectionError: "I can't reach the server, sir. Please check the internet connection.",
         }.get(type(e), str(e) if isinstance(e, BackendError) else "The server returned an error, sir. Please try again.")
-        print(f"[claude unavailable] {problem}")
+        print(f"[backend unavailable] {problem}")
         # Claude can't be reached: let the small model on this PC handle it if it can.
         offline_reply = None if acknowledged else offline.answer(user_text.rsplit("]\n", 1)[-1], confirm, acknowledge)
         if offline_reply is None:
@@ -247,7 +247,7 @@ def _respond(history: list[dict], user_text: str, confirm, say, history_file: st
         response = offline_reply if not acknowledged or "error" in offline_reply.lower() else ""
         if not offline_note_given.is_set():
             offline_note_given.set()
-            say("Claude isn't reachable right now, sir, so I'm using my offline brain for simple things.")
+            say("The online assistant isn't reachable right now, sir, so I'm using my offline brain for simple things.")
     history = add_turn(history, "assistant", " ".join(acknowledged + [response]).strip())
     save_history(history, history_file)
     return history, response

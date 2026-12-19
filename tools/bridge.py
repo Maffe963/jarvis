@@ -26,6 +26,7 @@ class ToolBridge:
         self.confirm = None      # set by brain.py before each turn
         self.acknowledge = None  # likewise
         self._lock = threading.Lock()  # one tool (and one confirmation prompt) at a time
+        self.calls = 0
         self.running = 0  # tool calls in progress (so a long one isn't mistaken for Claude Code stalling)
         self._count = threading.Lock()
         bridge = self
@@ -43,8 +44,12 @@ class ToolBridge:
                     return
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                 with bridge._count:
+                    bridge.calls += 1
                     bridge.running += 1
                 try:
+                    if bridge.cancelled is not None and bridge.cancelled.is_set():
+                        self._reply({"result": "Cancelled"})
+                        return
                     self._call(body)
                 finally:
                     with bridge._count:

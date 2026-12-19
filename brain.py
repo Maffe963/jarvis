@@ -99,6 +99,10 @@ class BackendError(Exception):
         self.retry = retry
 
 
+class QuotaError(BackendError):
+    pass
+
+
 class TaskInterrupted(Exception):
     """The user stopped Jarvis part-way through a request."""
 
@@ -114,8 +118,17 @@ NEW_MESSAGE = object()  # passed to on_text when Claude starts a new message (e.
 def think(conversation_history: list[dict], confirm=None, acknowledge=None, on_text=None) -> str:
     """Run one turn. `confirm(question) -> bool` is asked before risky tool calls; without it they're refused.
     `on_text(piece)` receives the reply as it's written (and NEW_MESSAGE between messages)."""
-    if BACKEND == "subscription":
-        return _get_session().ask(conversation_history, confirm, acknowledge, on_text)
+    if BACKEND != "api":
+        session = _get_session()
+        if BACKEND == "hybrid":
+            import re
+            request = conversation_history[-1]["content"]
+            match = re.fullmatch(r"(?i)\s*(?:switch (?:your brain )?to|use) (codex|claude(?: code)?)[.!? ]*", request)
+            if match:
+                provider = match[1].lower().split()[0]
+                session.switch(provider)
+                return f"Switched this conversation to {provider.title()}."
+        return session.ask(conversation_history, confirm, acknowledge, on_text)
     system = f"{SYSTEM_PROMPT}{facts.prompt_section()}\n\n{screen_context()}"
     return _think_api(conversation_history, system, confirm, acknowledge, on_text)
 
@@ -455,9 +468,9 @@ def _error_for(detail: str) -> BackendError:
     if "login" in lowered or "auth" in lowered:
         health.claude_failed("signed_out")  # tells the user on Telegram, once
         return BackendError("Claude Code isn't signed in, sir. Run claude in a terminal and use slash login.")
-    if "limit" in lowered:
+    if any(term in lowered for term in ("usage limit", "rate limit", "session limit", "hit your limit", "rate_limit")):
         health.claude_failed("limit")
-        return BackendError("I've hit the subscription's usage limit, sir. It should reset soon.")
+        return QuotaError("I've hit the subscription's usage limit, sir. It should reset soon.")
     if "overloaded" in lowered or "529" in lowered:
         return BackendError("Claude is overloaded right now, sir. Please try again in a minute.", retry=True)
     if "prompt is too long" in lowered or "context" in lowered and "exceed" in lowered:
@@ -479,14 +492,98 @@ def _build_prompt(history: list[dict]) -> str:
     return f"Conversation so far:\n{transcript}\n\nThe user now says:\n{latest['content']}"
 
 
+def provider_for(kind="main", label=""):
+    """Team agents historically use Claude Code even when the main assistant uses the API."""
+    if BACKEND in ("api", "subscription"):
+        return "claude"
+    if BACKEND == "codex":
+        return "codex"
+    if BACKEND != "hybrid":
+        raise BackendError("Unknown JARVIS_BACKEND. Check Setup.")
+    key = {"coder": "CODING", "reviewer": "REVIEW", "background": "BACKGROUND"}.get(kind, "DEFAULT")
+    choice = os.getenv(f"JARVIS_{key}_PROVIDER", "codex" if key == "CODING" else "claude")
+    if label and kind not in ("main", "background"):
+        import re
+        name = re.sub("[^A-Z0-9]+", "_", label.upper()).strip("_")
+        choice = os.getenv(f"JARVIS_AGENT_{name}_PROVIDER", choice)
+    choice = choice.strip().lower()
+    if choice not in ("claude", "codex"):
+        raise BackendError("Invalid provider. Choose claude or codex in Setup.")
+    return choice
+
+
+class RoutedSession:
+    """Keep the provider's thread until a handover. Rebuild from Jarvis history on a switch."""
+    def __init__(self, kind, *args, **kwargs):
+        self.args, self.kwargs = args, kwargs
+        self.provider = provider_for(kind, kwargs.get("label", ""))
+        self.active = None
+        self.lock = threading.RLock()
+
+    def _session(self):
+        if self.active is None:
+            if self.provider == "codex":
+                from codex_session import CodexSession
+                options = self.kwargs.copy()
+                options.pop("model", None)  # Claude aliases have no meaning to Codex
+                self.active = CodexSession(*self.args, **options)
+            else:
+                self.active = ClaudeCodeSession(*self.args, **self.kwargs)
+        return self.active
+
+    def warm_up(self):
+        with self.lock:
+            self._session().warm_up()
+
+    def close(self):
+        if self.active:
+            self.active.close()
+
+    def dispose(self):
+        if self.active:
+            self.active.dispose()
+            self.active = None
+
+    def switch(self, provider):
+        with self.lock:
+            if provider != self.provider:
+                self.dispose()
+                self.provider = provider
+
+    def ask(self, history, confirm, acknowledge=None, on_text=None):
+        with self.lock:
+            session = self._session()
+            before = session.bridge.calls
+            emitted = False
+
+            def stream(piece):
+                nonlocal emitted
+                if piece is not NEW_MESSAGE:
+                    emitted = True
+                if on_text:
+                    on_text(piece)
+
+            try:
+                return session.ask(history, confirm, acknowledge, stream)
+            except QuotaError:
+                if (BACKEND != "hybrid" or os.getenv("JARVIS_AUTO_FALLBACK", "").lower() != "true"
+                        or emitted or session.cancelled.is_set() or session.bridge.running
+                        or session.bridge.calls != before):
+                    raise
+                self.switch("codex" if self.provider == "claude" else "claude")
+                return self._session().ask(history, confirm, acknowledge, on_text)
+
+
 _session = None
+_session_lock = threading.Lock()
 
 
-def _get_session() -> ClaudeCodeSession:
+def _get_session() -> RoutedSession:
     global _session
-    if _session is None:
-        _session = ClaudeCodeSession()
-    return _session
+    with _session_lock:
+        if _session is None:
+            _session = RoutedSession("main")
+        return _session
 
 
 # How much model a piece of work gets. Routine checks don't need Sonnet, and hard thinking (weekly reviews, research,
@@ -508,14 +605,14 @@ def run_background(task: str, system_prompt: str, allowed: set[str], cancelled: 
     """Work on a task in a separate Claude conversation (its own Claude Code process, tools and stop switch),
     so it doesn't hold up the main one. Returns Claude's final report."""
     request = [{"role": "user", "content": task}]
-    if BACKEND == "subscription":
+    if BACKEND != "api":
         model, effort = tier(depth)
-        session = ClaudeCodeSession(system_prompt, allowed, cancelled, log, label=label, turn_limit=WORK_TURN_LIMIT_S,
+        session = RoutedSession("background", system_prompt, allowed, cancelled, log, label=label, turn_limit=WORK_TURN_LIMIT_S,
                                     model=model, effort=effort)
         try:
             return session.ask(request, confirm)
         finally:
-            session.close()
+            session.dispose()
     system = f"{system_prompt}{facts.prompt_section()}\n\n{screen_context()}"
     return _think_api(request, system, confirm, None, tools=[t for t in TOOLS if t["name"] in allowed],
                       cancelled=cancelled, log=log)
@@ -532,5 +629,8 @@ def standby_backend() -> None:
 
 def warm_up() -> None:
     """Start the backend early so the first reply isn't slowed by start-up."""
-    if BACKEND == "subscription":
-        _get_session().warm_up()
+    if BACKEND != "api":
+        try:
+            _get_session().warm_up()
+        except BackendError as exc:
+            print(f"[backend] {exc}")  # keep Setup, offline commands and switching available

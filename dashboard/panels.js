@@ -52,10 +52,13 @@
       html += (d.checks || []).map(c => `<div class="card"><b>${mark(c.ok)} ${esc(c.name)}</b> <span class="meta">${esc(c.what)}</span>` +
         (c.ok === false && c.fix ? `<div class="meta">To fix it: ${esc(c.fix)}</div>` : "") + `</div>`).join("");
       html += `<div class="card">Sign in: <button data-connect="spotify">Connect Spotify</button> <button data-connect="google">Connect Google Calendar</button>` +
-        `<div class="meta">Opens the sign-in page in the browser on the PC. Claude itself: on the PC run claude, then /login.</div></div>`;
-      html += h3("Settings", "saved to .env on the PC; values are never shown back");
+        `<div class="meta">Opens the sign-in page in the browser on the PC. For Claude, run claude then /login. For Codex, in a fresh PowerShell window run <code>$env:CODEX_HOME = "$HOME\\.jarvis-codex"; codex login</code> and choose ChatGPT.</div></div>`;
+      html += h3("Settings", "saved to .env on the PC; credentials are never shown back");
       html += (d.settings || []).map(x => `<div class="card setup-row"><b>${esc(x.label)}</b> <span class="meta">${x.set ? "✓ set" : "not set"} · ${esc(x.help)}</span>` +
-        `<div class="setup-edit"><input type="${x.secret ? "password" : "text"}" data-key="${esc(x.key)}" autocomplete="off" placeholder="${x.set ? "replace…" : "paste here"}">` +
+        `<div class="setup-edit">` +
+        (x.choices ? `<select data-key="${esc(x.key)}"><option value="">Choose…</option>${x.choices.map(v =>
+          `<option value="${esc(v)}"${v === x.value ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>` :
+        `<input type="${x.secret ? "password" : "text"}" data-key="${esc(x.key)}" autocomplete="off" placeholder="${x.set ? "replace…" : "paste here"}">`) +
         `<button data-env="${esc(x.key)}">Save</button></div></div>`).join("");
       html += `<div class="card"><button data-restart>Restart Jarvis</button> <span class="meta">to use saved settings</span><div class="meta" id="setup-msg">${esc(setupMsg)}</div></div>`;
       return html;
@@ -188,7 +191,7 @@
           <div class="meta">${esc(l.status)} · ${esc(resets(l.resetsAt))}</div></div>`;
       }
       const t = d.totals;
-      html += h3("Tokens used", "input + output");
+      html += h3("Tokens used", "Claude and Codex · input + output");
       html += `<div class="kpis">${kpi(n(t.jarvis.today), "Jarvis + agents today", "var(--accent)")}${kpi(n(t.you.today), "your Claude Code today")}` +
         `${kpi(n(t.jarvis["5h"] + t.you["5h"]), "last 5 hours")}${kpi(n(t.jarvis.week + t.you.week), "last 7 days")}</div>`;
       const max = Math.max(1, ...d.days.map((_, i) => d.by_day.jarvis[i] + d.by_day.you[i]));
@@ -202,7 +205,7 @@
       const top = Math.max(1, ...d.by_who.map(w => w.week));
       html += d.by_who.length ? d.by_who.map(w => `<div class="card"><div class="top"><b>${esc(w.who)}</b><span class="meta" style="margin-left:auto">
           ${n(w.today)} today · ${n(w.week)} this week · ${w.turns} turns today</span></div>${bar(w.week / top * 100, "var(--accent)")}</div>`).join("")
-        : none("Jarvis hasn't used Claude since this update (it's counted from now on).");
+        : none("No usage recorded yet.");
       return html;
     },
 
@@ -357,7 +360,7 @@
       const msg = panel.querySelector("#setup-msg");
       let body;
       if (env) {
-        const box = panel.querySelector(`input[data-key="${env.dataset.env}"]`);
+        const box = panel.querySelector(`.setup-edit [data-key="${env.dataset.env}"]`);
         if (!box || !box.value.trim()) return;
         body = { action: "env", key: env.dataset.env, value: box.value.trim() }; box.value = "";
       } else body = connect ? { action: "connect", service: connect.dataset.connect } : { action: "restart" };

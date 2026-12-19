@@ -724,12 +724,84 @@ def tradelog_import() -> None:
           and nt.align_tags(f2, t2, notion_tags)[:2] == (f2, t2) and tag_fields[0]["options"][0] == "Full target")
 
 
+def dual_provider() -> None:
+    from unittest.mock import Mock, patch
+    import brain
+    from codex_session import CodexSession
+    from dashboard import server
+
+    history = [{"role": "user", "content": "hello"}]
+    with patch.dict(os.environ, {"JARVIS_AUTO_FALLBACK": "true"}, clear=True), \
+            patch.object(brain, "BACKEND", "hybrid"), patch.object(brain, "_session", None):
+        check("hybrid routes coder and reviewer independently",
+              [brain.provider_for(k) for k in ("main", "coder", "reviewer", "background")]
+              == ["claude", "codex", "claude", "claude"])
+        os.environ["JARVIS_AGENT_FRANK_PROVIDER"] = "codex"
+        check("named agent override", brain.provider_for("standing", "Frank") == "codex")
+        brain.think([{"role": "user", "content": "Switch to Codex."}])
+        check("switch main conversation only", brain._session.provider == "codex"
+              and brain.provider_for("reviewer") == "claude")
+        with patch.object(server, "_write_env") as write:
+            reply = server._setup_action({"action": "env", "key": "JARVIS_BACKEND", "value": "other"})
+            check("reject unknown provider settings", "error" in reply and not write.called)
+        with patch("codex_session.CodexSession") as codex:
+            codex.return_value.ask.return_value = "ok"
+            for case in ("tool", "output", "cancelled", "safe"):
+                routed = brain.RoutedSession("main")
+                fake = routed.active = Mock()
+                fake.bridge.calls, fake.bridge.running = 0, 0
+                fake.cancelled.is_set.return_value = case == "cancelled"
+
+                def fail(history, confirm, acknowledge, stream):
+                    if case == "tool":
+                        fake.bridge.calls += 1
+                    if case == "output":
+                        stream("hello")
+                    raise brain.QuotaError("limit")
+
+                fake.ask.side_effect = fail
+                try:
+                    answer = routed.ask(history, None)
+                except brain.QuotaError:
+                    answer = "stopped"
+                check("quota handover: " + case, answer == ("ok" if case == "safe" else "stopped"))
+            check("single handover with original history", codex.call_count == 1
+                  and codex.return_value.ask.call_args.args[0] is history)
+
+    session = CodexSession("test", {"web_search"}, threading.Event())
+    try:
+        session.thread = "t"
+        pieces = []
+        events = [
+            {"method": "item/agentMessage/delta", "params": {"itemId": "1", "delta": "Hi"}},
+            {"method": "item/completed", "params": {"item": {"type": "agentMessage", "text": "Hi"}}},
+            {"method": "turn/completed", "params": {"turn": {"id": "a", "status": "completed"}}}]
+        with patch.object(session, "_next", side_effect=events):
+            check("Codex streams and returns one answer", session._reply("a", pieces.append) == "Hi"
+                  and pieces == [brain.NEW_MESSAGE, "Hi"])
+        with patch.object(brain.usage, "record") as record:
+            session.previous_usage = {"inputTokens": 100, "cachedInputTokens": 50, "outputTokens": 30}
+            session._record_usage({"inputTokens": 120, "cachedInputTokens": 55, "outputTokens": 32})
+            check("Codex usage counts each token once", record.call_args.args[1]["turn"] ==
+                  {"input_tokens": 15, "cache_read_input_tokens": 5, "output_tokens": 2})
+        session.cancelled.set()
+        try:
+            session._next()
+            check("Codex stops on cancellation", False)
+        except brain.TaskInterrupted:
+            check("Codex stops on cancellation", True)
+    finally:
+        session.dispose()
+
+
+
 if __name__ == "__main__":
     os.environ.pop("JARVIS_QUIET_HOURS", None)
     for name, run in [("Imports", imports), ("Speaker", speaker), ("Keepalive", keepalive),
                       ("Listening", listening), ("Messenger, approvals, quiet hours", messenger_and_approvals),
                       ("Health check", health), ("Memory", memory), ("Renaming", renaming),
                       ("Spending ledger", spending_ledger), ("Claude Code crash", claude_code_crash),
+                      ("Dual provider", dual_provider),
                       ("Documents, prices, downloads", documents_prices_downloads),
                       ("Travel and safety", travel_and_safety), ("Flight scan", flight_scan),
                       ("Dashboard screenshots", dashboard_screenshots), ("TradeLog import", tradelog_import)]:

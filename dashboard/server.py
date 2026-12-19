@@ -246,7 +246,19 @@ def _search(query: str) -> list[dict]:
 
 
 # Settings the Setup tab may change in .env: never anything else (and never shown back once set).
+PROVIDER_CHOICES = {
+    "JARVIS_BACKEND": ("AI mode", ("subscription", "hybrid", "codex", "api")),
+    "JARVIS_DEFAULT_PROVIDER": ("Hybrid · conversation and general agents", ("claude", "codex")),
+    "JARVIS_CODING_PROVIDER": ("Hybrid · coder", ("codex", "claude")),
+    "JARVIS_REVIEW_PROVIDER": ("Hybrid · reviewer", ("claude", "codex")),
+    "JARVIS_BACKGROUND_PROVIDER": ("Hybrid · background", ("claude", "codex")),
+    "JARVIS_AUTO_FALLBACK": ("Hybrid · share context on quota failure before tools or output", ("false", "true")),
+    "JARVIS_CODEX_EFFORT": ("Codex reasoning", ("low", "medium", "high")),
+}
 SETUP_KEYS = {
+    **{key: (name, "Restart Jarvis and the team service after saving", False)
+       for key, (name, _) in PROVIDER_CHOICES.items()},
+    "JARVIS_CODEX_MODEL": ("Codex model", "Optional model ID supported by your account", False),
     "JARVIS_USER_NAME": ("Your name", "Shown on the dashboard instead of You / OPERATOR", False),
     "TELEGRAM_BOT_TOKEN": ("Telegram bot token", "From @BotFather", True),
     "TELEGRAM_ALLOWED_USER_ID": ("Your Telegram user ID", "Only this account can control Jarvis", False),
@@ -272,6 +284,19 @@ def setup_status() -> dict:
         rows = [{"key": "check", "name": "Self-check", "ok": False, "what": str(e), "fix": ""}]
     settings = [{"key": k, "label": label, "help": help_, "secret": secret, "set": bool(os.environ.get(k, "").strip())}
                 for k, (label, help_, secret) in SETUP_KEYS.items()]
+    import shutil
+    import brain
+    for item in settings:
+        key = item["key"]
+        if key in PROVIDER_CHOICES:
+            item["choices"] = PROVIDER_CHOICES[key][1]
+            item["value"] = os.getenv(key, "")
+    active = brain._session.provider if brain._session else brain.BACKEND
+    for cli in ("claude", "codex"):
+        found = bool(shutil.which(cli))
+        rows.append({"name": cli.title() + " CLI", "ok": True if found else None,
+                     "what": "Installed (sign-in not checked)" if found else "Not found on PATH", "fix": ""})
+    rows.append({"name": "Conversation", "ok": None, "what": active, "fix": ""})
     return {"checks": rows, "settings": settings, "services": ["spotify", "google"]}
 
 
@@ -303,6 +328,10 @@ def _setup_action(body: dict) -> dict:
             return {"error": "That setting can't be changed here."}
         if any(c in value for c in "\r\n\0") or len(value) > 500:
             return {"error": "That value can't be used."}
+        if key in PROVIDER_CHOICES and value not in PROVIDER_CHOICES[key][1]:
+            return {"error": "Choose a listed value."}
+        if key == "JARVIS_CODEX_MODEL" and not re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", value):
+            return {"error": "Invalid Codex model ID."}
         _write_env(key, value)
         return {"ok": True, "result": f"Saved {SETUP_KEYS[key][0]}. Restart Jarvis to use it."}
     if action == "connect":
