@@ -43,3 +43,7 @@ memory/sent/
 memory/dashboard_chat.jsonl*
 memory/flights_calendar.png
 memory/tradelog_backups/
+memory/backup.json
+memory/backup.json.tmp
+memory/backup.lock
+restored/
