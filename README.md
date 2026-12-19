@@ -171,11 +171,23 @@ says so instead of guessing.
 
 ## The dashboard as an app
 
-The dashboard's **Chat** tab is the main way to use Jarvis: a conversation with him and with each agent, with
-flights and other lists as boxes, screenshots and files inline, approvals with Yes/No, and a "needs you" bar on top.
-The box at the bottom takes the same /commands as Telegram. 🎙 records a voice message in the browser (transcribed on
-the PC); 🔔 turns on pop-up notifications; 🔊 reads replies aloud; 🔍 searches everything said or written. The
-**Setup** tab shows every connection with its fix and saves keys to `.env` (only the settings it lists).
+The dashboard opens on **Today**: the weather (set your city in the Setup tab), today's calendar and reminders, your
+P&L so far today from TradeLog with a small equity curve, the Chef's menu, who on the team is working or waiting on
+you, and the PC's health, each part on its own (one that's down or slow just says so).
+
+The **Chat** tab is the main way to use Jarvis: a conversation with him and with each agent, with screenshots and
+files inline, approvals with Yes/No, and a "needs you" bar on top. Lists of options become cards: a flight, stay,
+recipe or job with its price, a button for its page (Google Flights, Airbnb, LinkedIn...) and buttons that ask the agent
+to act on it (👀 Watch price, 💾 Save, 🛒 Add to groceries, 📌 Track, ✍️ Cover letter). A button only sends that agent a
+message, as if you'd typed it; it never books, buys or applies. Frank's recaps show the day's P&L in green or red, and
+Frank and Linus put charts in their chats (your equity curve, spending by category); Telegram gets the same text,
+without the charts. The box at the bottom takes the same /commands as Telegram. 🎙 records a voice message in the
+browser (transcribed on the PC); 🔔 turns on pop-up notifications; 🔊 reads replies aloud; 🔍 searches everything said
+or written. The **Setup** tab shows every connection with its fix and saves keys to `.env` (only the settings it lists).
+
+On a phone the dashboard starts on the flat map instead of 3D, to save battery (the 3D button switches, and your choice
+is remembered). The 3D scene only draws at full speed while something's moving, slows right down when nothing is, and
+stops while it's hidden (another tab, the phone's chat screen, the 2D view).
 
 Install it as an app for its own window and taskbar icon: in Chrome or Edge, ⋮ > Cast, save and share > Install
 page as app (or the install icon in the address bar); on a phone, Share > Add to Home Screen. The microphone and
