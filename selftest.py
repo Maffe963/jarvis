@@ -724,6 +724,24 @@ def tradelog_import() -> None:
           and nt.align_tags(f2, t2, notion_tags)[:2] == (f2, t2) and tag_fields[0]["options"][0] == "Full target")
 
 
+def codex_dashboard() -> None:
+    from dashboard import codex_usage, insights
+    from unittest.mock import patch
+    now = time.time()
+    sample = {"t": now, "who": "Codex · Jarvis", "in": 24, "out": 6, "cached": 80}
+    totals = insights.codex_totals([sample, dict(sample, who="Jarvis"), dict(sample, t=now-900000)], now)
+    check("Codex totals separate providers, cache and old turns",
+          totals["today"] == totals["recent"] == totals["week"] == totals["days"][-1] == 30
+          and totals["turns"] == 1 and totals["cached"] == 80)
+    check("Codex windows handle missing data and zero usage",
+          codex_usage.windows({"primary": {"usedPercent": 0, "windowDurationMins": 300},
+                               "secondary": {"usedPercent": 32, "windowDurationMins": 10080}}) ==
+          [{"name": "5h", "percent": 0, "resets": None}, {"name": "Weekly", "percent": 32, "resets": None}]
+          and codex_usage.windows({}) == [])
+    with patch.dict(os.environ, {"JARVIS_PLAN_USAGE": "off"}):
+        check("plan checks respect opt-out", "error" in codex_usage.plan())
+
+
 def dual_provider() -> None:
     from unittest.mock import Mock, patch
     import brain
@@ -806,7 +824,7 @@ if __name__ == "__main__":
                       ("Listening", listening), ("Messenger, approvals, quiet hours", messenger_and_approvals),
                       ("Health check", health), ("Memory", memory), ("Renaming", renaming),
                       ("Spending ledger", spending_ledger), ("Claude Code crash", claude_code_crash),
-                      ("Dual provider", dual_provider),
+                      ("Dual provider", dual_provider), ("Codex usage", codex_dashboard),
                       ("Documents, prices, downloads", documents_prices_downloads),
                       ("Travel and safety", travel_and_safety), ("Flight scan", flight_scan),
                       ("Dashboard screenshots", dashboard_screenshots), ("TradeLog import", tradelog_import)]:

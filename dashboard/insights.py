@@ -201,10 +201,37 @@ def plan_usage() -> dict:
     return _cached("plan", 300, _plan_usage)
 
 
+def codex_totals(entries, now):
+    today = datetime.fromtimestamp(now).date()
+    result = dict(today=0, week=0, recent=0, turns=0, input=0, output=0, cached=0, days=[0] * 7)
+    for entry in entries:
+        if not (entry.get("who") or "").startswith("Codex · "):
+            continue
+        stamp = entry["t"]
+        slot = 6 - (today - datetime.fromtimestamp(stamp).date()).days
+        if not 0 <= slot <= 6 or stamp > now:
+            continue
+        fresh, output = entry.get("in", 0), entry.get("out", 0)
+        count = fresh + output
+        result["days"][slot] += count
+        result["input"] += fresh
+        result["output"] += output
+        result["cached"] += entry.get("cached", 0)
+        if slot == 6:
+            result["turns"] += 1
+        if stamp >= now - 18000:
+            result["recent"] += count
+    result["today"] = result["days"][-1]
+    result["week"] = sum(result["days"])
+    return result
+
+
 def usage_report() -> dict:
+    from dashboard import codex_usage
+    codex_plan = codex_usage.plan()
     now = time.time()
     midnight = _midnight(now)
-    days = [midnight - 86400 * n for n in range(6, -1, -1)]
+    days = [(datetime.fromtimestamp(midnight) - timedelta(days=n)).timestamp() for n in range(6, -1, -1)]
     labels = [datetime.fromtimestamp(d).strftime("%a") for d in days]
     jarvis = usage.jarvis_entries(days[0])
     by_day = {"jarvis": [0] * 7, "you": [0] * 7}
@@ -212,7 +239,8 @@ def usage_report() -> dict:
     totals = {"jarvis": {"today": 0, "5h": 0, "week": 0, "turns_today": 0}, "you": {"today": 0, "5h": 0, "week": 0, "turns_today": 0}}
     for e in jarvis:
         n = e.get("in", 0) + e.get("out", 0)
-        slot = min(6, int((e["t"] - days[0]) // 86400))
+        slot = (datetime.fromtimestamp(e["t"]).date() - datetime.fromtimestamp(days[0]).date()).days
+        slot = max(0, min(6, slot))
         by_day["jarvis"][slot] += n
         row = who.setdefault(e.get("who") or "Jarvis", {"today": 0, "week": 0, "turns": 0})
         row["week"] += n
@@ -230,7 +258,7 @@ def usage_report() -> dict:
             if stamp < days[0]:
                 continue
             n = t["in"] + t["out"]
-            by_day["you"][min(6, int((stamp - days[0]) // 86400))] += n
+            by_day["you"][min(6, (datetime.fromtimestamp(stamp).date() - datetime.fromtimestamp(days[0]).date()).days)] += n
             totals["you"]["week"] += n
             if stamp >= midnight:
                 totals["you"]["today"] += n
@@ -238,7 +266,8 @@ def usage_report() -> dict:
             if stamp >= now - 5 * 3600:
                 totals["you"]["5h"] += n
     ranked = sorted(who.items(), key=lambda kv: -kv[1]["week"])
-    return {"plan": plan_usage(), "limits": usage.limits(), "days": labels, "by_day": by_day, "totals": totals,
+    return {"codex": {"plan": codex_plan, **codex_totals(jarvis, now)},
+            "plan": plan_usage(), "limits": usage.limits(), "days": labels, "by_day": by_day, "totals": totals,
             "by_who": [{"who": k, **v} for k, v in ranked[:12]], "caveman": caveman.results(),
             "skipped": len(standing.skipped_since(days[0]))}
 

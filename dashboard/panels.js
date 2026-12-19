@@ -184,7 +184,27 @@
         return h3("Caveman test", r.done ? "finished" : `running until ${esc(until)}`) +
           row(r.all, "Everything") + row(r.jarvis, "Your chats with Jarvis") + row(r.agents, "Agents and tasks");
       };
-      let html = h3("Your Claude plan");
+      const codex = d.codex || {}, plan = codex.plan || {};
+      let html = h3("Codex plan", "account-wide");
+      if (plan.windows?.length) {
+        html += plan.windows.map(w => {
+          const c = pctColor(w.percent), reset = w.resets ? new Date(w.resets * 1000).toLocaleString([], {
+            weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
+          return `<div class="card" style="--c:${c}"><div class="top"><b>${esc(w.name)}</b>
+            <strong style="margin-left:auto">${w.percent}% used</strong></div>${bar(w.percent)}
+            <div class="meta">${100 - w.percent}% left${reset ? " · " + esc(resets(w.resets)) + " · " + esc(reset) : ""}</div></div>`;
+        }).join("");
+      } else html += none(plan.loading ? "Checking Codex limits…" : esc(plan.error || "Limits unavailable"));
+      if (codex.days) {
+        html += h3("Codex in Jarvis", "uncached input + output");
+        html += `<div class="kpis">${kpi(n(codex.today), "tokens today", "var(--accent)")}${kpi(n(codex.week), "last 7 days")}
+          ${kpi(n(codex.recent), "last 5 hours")}${kpi(n(codex.turns), "turns today")}</div>`;
+        const peak = Math.max(1, ...codex.days);
+        html += `<div class="chart codex-days">${codex.days.map((count, i) =>
+          `<div class="col" title="${esc(d.days[i])} · ${count.toLocaleString()} tokens"><i style="height:${count / peak * 100}%;background:var(--accent)"></i><em>${esc(d.days[i])}</em></div>`).join("")}</div>
+          <div class="meta">7 days · ${n(codex.input)} fresh input · ${n(codex.output)} output · ${n(codex.cached)} cached input excluded</div>`;
+      }
+      html += h3("Your Claude plan");
       const windows = (d.plan && d.plan.windows) || [];
       if (windows.length) html += windows.map(w => `<div class="card" style="--c:${pctColor(w.percent)}"><div class="top"><b>${esc(w.name)}</b>
           <span style="margin-left:auto;font-weight:800">${w.percent}%</span></div>${bar(w.percent)}<div class="meta">${esc(resets(w.resets))}</div></div>`).join("");
@@ -195,7 +215,7 @@
           <div class="meta">${esc(l.status)} · ${esc(resets(l.resetsAt))}</div></div>`;
       }
       const t = d.totals;
-      html += h3("Tokens used", "Claude and Codex · input + output");
+      html += h3("Combined tokens", "includes Codex in Jarvis");
       html += `<div class="kpis">${kpi(n(t.jarvis.today), "Jarvis + agents today", "var(--accent)")}${kpi(n(t.you.today), "your Claude Code today")}` +
         `${kpi(n(t.jarvis["5h"] + t.you["5h"]), "last 5 hours")}${kpi(n(t.jarvis.week + t.you.week), "last 7 days")}</div>`;
       const max = Math.max(1, ...d.days.map((_, i) => d.by_day.jarvis[i] + d.by_day.you[i]));
@@ -298,14 +318,15 @@
     try {
       await Promise.all(parts.filter(p => !cache[p] || now - cache[p].at >= REFRESH[p]).map(async p => {
         const data = await get(p);
-        cache[p] = { data, at: Date.now() };
+        cache[p] = { data, at: data.codex?.plan?.loading ? 0 : Date.now() };
         paint();
       }));
       paint();
     } catch (e) {
       if (shown === view) panel.innerHTML = `<div class="err">Couldn't reach Jarvis (${esc(e.message)}). Retrying…</div>`;
     }
-    if (shown === view && !document.hidden) timer = setTimeout(load, Math.min(...parts.map(p => REFRESH[p])));
+    if (shown === view && !document.hidden) timer = setTimeout(load,
+      shown === "usage" && cache.usage?.data?.codex?.plan?.loading ? 2500 : Math.min(...parts.map(p => REFRESH[p])));
   }
   function show(next) {
     view = OLD[next] || next;

@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-12-19",
+      "title": "Codex usage on the dashboard",
+      "detail": "Usage shows Codex plan limits and reset times alongside Jarvis token counts."
+    },
+    {
+      "date": "2026-12-19",
       "title": "Codex and Claude Code in Jarvis",
       "detail": "Switch the conversation immediately by voice, tray menu or Dashboard Setup. Hybrid mode routes coders to Codex and keeps conversation and reviews on Claude by default. Setup includes routing and optional quota fallback. Sign in to the dedicated Codex profile first."
     },
