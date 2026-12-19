@@ -1,10 +1,11 @@
-"""One-off: copy the Notion Trading Journal entries in tools/notion_trades.json into TradeLog.
+"""Copy your Notion Trading Journal onto your TradeLog trades, straight from Notion (tools/notion.py, read only).
 
-    .venv\\Scripts\\python.exe -X utf8 -m tools.notion_tradelog            dry run: shows what it would do, writes nothing
-    .venv\\Scripts\\python.exe -X utf8 -m tools.notion_tradelog --apply    does it (backs the journal up first)
-    .venv\\Scripts\\python.exe -X utf8 -m tools.notion_tradelog --undo     puts the last backup back
+    .venv\\Scripts\\python.exe -X utf8 -m tools.notion_tradelog --since 2026-11-30           dry run: writes nothing
+    .venv\\Scripts\\python.exe -X utf8 -m tools.notion_tradelog --since 2026-11-30 --until 2026-12-11 --apply
+    .venv\\Scripts\\python.exe -X utf8 -m tools.notion_tradelog --undo        puts the last backup back
 
-Signs in to TradeLog as the user with the TRADELOG_* settings in .env (the same ones Frank reads with).
+Or ask Jarvis: "sync my trading journal to TradeLog since Monday" (a dry run first; writing needs your yes).
+Needs NOTION_TOKEN (the dashboard's Setup tab) and the TRADELOG_* settings in .env (the same ones Frank reads with).
 
 - A Notion trade is matched to the TradeLog trade it describes: same instrument, entry within MATCH_MIN minutes
   (times compared in New York time). Its copy-traded twins on other accounts get the same journal.
@@ -14,20 +15,21 @@ Signs in to TradeLog as the user with the TRADELOG_* settings in .env (the same 
 - A Notion trade with no matching TradeLog trade is listed, not added (it has no prices or P&L).
 - A "No Trades Taken" day becomes a TradeLog day note (added to that day's note if there is one).
 - First, TradeLog's tag lists are made the same as Notion's (spelling, order, and the Notion columns it had no
-  field for); tags already on trades are renamed to match. A TradeLog-only tag a trade still uses is kept.
-- Running it again skips what it already did.
+  field for), read from the journal's own columns; tags already on trades are renamed to match. A TradeLog-only tag
+  a trade still uses is kept.
+- Running it again skips what it already did. Writing makes a backup first (memory/tradelog_backups/).
 """
 import json
 import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import date, datetime, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA = os.path.join(ROOT, "tools", "notion_trades.json")
 BACKUPS = os.path.join(ROOT, "memory", "tradelog_backups")
 MARKET_TZ = "America/New_York"
 MATCH_MIN = 20       # a Notion entry time and a TradeLog fill this far apart are the same trade
@@ -56,6 +58,13 @@ FIELD_MAP = {
 }
 # Notion columns used for matching or the note, not a journal field.
 NOT_FIELDS = {"notion_id", "Name", "Date", "Asset?", "Contracts", "Things to note for next trade"}
+# The journal's tag columns: TradeLog's tag lists are made the same as these (their options, in Notion's order).
+TAG_COLUMNS = ("FVG/IFVG", "LS", "DOL", "HTF Narrative?", "LTF Narrative?", "Model?", "Early/Late Entry?", "Result",
+               "Trades should've taken", "Trade Management", "Good BE?", "PO3")
+
+
+class SyncProblem(Exception):
+    """Something to sort out before the journal can be copied (TradeLog not set up, changed meanwhile...)."""
 
 
 def _norm(s) -> str:
@@ -347,13 +356,19 @@ def _env(name: str) -> str:
 def _session() -> tuple[str, str, str, str]:
     url, key = _env("TRADELOG_SUPABASE_URL").rstrip("/"), _env("TRADELOG_SUPABASE_ANON_KEY")
     if not (url and key and _env("TRADELOG_EMAIL") and _env("TRADELOG_PASSWORD")):
-        sys.exit("TradeLog isn't connected: set the TRADELOG_* settings in .env (or the dashboard Setup tab).")
+        raise SyncProblem("TradeLog isn't connected: set the TRADELOG_* settings in .env.")
     req = urllib.request.Request(f"{url}/auth/v1/token?grant_type=password",
                                  data=json.dumps({"email": _env("TRADELOG_EMAIL"),
                                                   "password": _env("TRADELOG_PASSWORD")}).encode(),
                                  headers={"apikey": key, "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        s = json.loads(resp.read())
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            s = json.loads(resp.read())
+    except urllib.error.HTTPError as e:
+        raise SyncProblem(f"TradeLog refused the sign-in (error {e.code}): check TRADELOG_EMAIL and "
+                          "TRADELOG_PASSWORD in .env.") from None
+    except OSError as e:
+        raise SyncProblem(f"Couldn't reach TradeLog ({getattr(e, 'reason', e)}).") from None
     return url, key, s["access_token"], s["user"]["id"]
 
 
@@ -370,16 +385,17 @@ def _call(method: str, path: str, auth: tuple, body: dict | None = None):
 def _load(auth) -> dict:
     rows = _call("GET", f"journals?select=trades,prefs,updated_at&user_id=eq.{auth[3]}", auth)
     if not rows:
-        sys.exit("No TradeLog journal found for this login.")
+        raise SyncProblem("No TradeLog journal found for this login.")
     return rows[0]
 
 
 def _save(auth, trades: list, prefs: dict, expect_updated: str) -> None:
     """One write for both columns, and only if nobody saved since we read (else TradeLog changed underneath us)."""
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     rows = _call("PATCH", f"journals?user_id=eq.{auth[3]}&updated_at=eq.{urllib.parse.quote(expect_updated)}", auth,
-                 {"trades": trades, "prefs": prefs, "updated_at": datetime.utcnow().isoformat() + "Z"})
+                 {"trades": trades, "prefs": prefs, "updated_at": stamp})
     if not rows:
-        sys.exit("TradeLog changed while this ran (is it open somewhere?). Nothing was written; run it again.")
+        raise SyncProblem("TradeLog changed while this ran (is it open somewhere?). Nothing was written; try again.")
 
 
 def _report(p: dict, entries: list) -> str:
@@ -408,49 +424,98 @@ def _report(p: dict, entries: list) -> str:
     return "\n".join(lines)
 
 
-def main(argv: list) -> None:
-    from dotenv import load_dotenv
-    load_dotenv(os.path.join(ROOT, ".env"))
+def tag_options(schema: dict) -> dict:
+    """The journal's own tag lists (Notion's spelling and order) for the columns TradeLog has tags for."""
+    props = schema.get("properties") or {}
+    return {c: list(props[c]["options"]) for c in TAG_COLUMNS if c in props and props[c].get("options")}
+
+
+def _day(value: str, what: str) -> str:
+    try:
+        return date.fromisoformat(str(value).strip()).isoformat()
+    except ValueError:
+        raise SyncProblem(f"The {what} day must be a date like 2026-11-30 (got \"{value}\").") from None
+
+
+def run(since: str, until: str = "", apply: bool = False) -> str:
+    """Copy the Notion journal from `since` to `until` (YYYY-MM-DD; until defaults to today) onto TradeLog. Without
+    `apply` it's a dry run that only says what it would do. Returns the report."""
+    from tools import notion
+
+    since = _day(since, "first")
+    until = _day(until, "last") if str(until or "").strip() else date.today().isoformat()
+    entries, schema = notion.journal(since, until)
+    options = tag_options(schema)
     auth = _session()
-    if "--undo" in argv:
-        files = sorted(f for f in os.listdir(BACKUPS) if f.endswith(".json")) if os.path.isdir(BACKUPS) else []
-        if not files:
-            sys.exit("No backup to restore.")
-        with open(os.path.join(BACKUPS, files[-1]), encoding="utf-8") as f:
-            saved = json.load(f)
-        row = _load(auth)
-        _save(auth, saved["trades"], saved["prefs"], row["updated_at"])
-        print(f"Restored TradeLog from {files[-1]}. Reload TradeLog.")
-        return
-    with open(DATA, encoding="utf-8") as f:
-        data = json.load(f)
-    entries = data["entries"]
     row = _load(auth)
     trades, prefs = row.get("trades") or [], row.get("prefs") or {}
     if not prefs.get("fields"):
-        sys.exit("TradeLog hasn't saved its journal fields yet: open TradeLog once, then run this again.")
-    fields, aligned, tag_report = align_tags(prefs["fields"], trades, data.get("notion_options") or {})
-    print("TradeLog tags → Notion's:\n" + ("\n".join(f"  • {r}" for r in tag_report) or "  already the same") + "\n")
+        raise SyncProblem("TradeLog hasn't saved its journal fields yet: open TradeLog once, then try again.")
+    fields, aligned, tag_report = align_tags(prefs["fields"], trades, options)
     tags_changed = fields != prefs["fields"] or aligned != trades
     prefs_aligned = dict(prefs, fields=fields)
-    p = plan(entries, aligned, prefs_aligned, data.get("notion_options"))
-    print(_report(p, entries))
-    if "--apply" not in argv:
-        print("\nDry run: nothing written. Close TradeLog in every browser tab, then run again with --apply.")
-        return
+    p = plan(entries, aligned, prefs_aligned, options)
+    text = (f"Notion {schema.get('title') or 'journal'}, {since} to {until}.\n\nTradeLog tags → Notion's:\n"
+            + ("\n".join(f"  • {r}" for r in tag_report) or "  already the same") + "\n\n" + _report(p, entries))
+    if not apply:
+        return text + ("\n\nDry run: nothing written. To write it, close TradeLog in every browser tab, then run it "
+                       "again with apply (--apply).")
     if not p["updates"] and not p["notes"] and not tags_changed:
-        print("\nNothing to write.")
-        return
+        return text + "\n\nNothing to write."
     os.makedirs(BACKUPS, exist_ok=True)
     backup = os.path.join(BACKUPS, f"tradelog-{time.strftime('%Y%m%d-%H%M%S')}.json")
     with open(backup, "w", encoding="utf-8") as f:
         json.dump({"trades": trades, "prefs": prefs}, f)
     new_trades, new_prefs = build(aligned, prefs_aligned, p)
     if len(new_trades) != len(trades):
-        sys.exit("Refusing to write: the trade count would change.")
+        raise SyncProblem("Refusing to write: the trade count would change.")
     _save(auth, new_trades, new_prefs, row["updated_at"])
-    print(f"\nWritten. Backup: {backup} (undo with --undo). Reload TradeLog to see it.")
+    return text + f"\n\nWritten. Backup: {backup} (undo it with --undo). Reload TradeLog to see it."
+
+
+def undo() -> str:
+    """Put the last backup back."""
+    files = sorted(f for f in os.listdir(BACKUPS) if f.endswith(".json")) if os.path.isdir(BACKUPS) else []
+    if not files:
+        raise SyncProblem("No backup to restore.")
+    with open(os.path.join(BACKUPS, files[-1]), encoding="utf-8") as f:
+        saved = json.load(f)
+    auth = _session()
+    row = _load(auth)
+    _save(auth, saved["trades"], saved["prefs"], row["updated_at"])
+    return f"Restored TradeLog from {files[-1]}. Reload TradeLog."
+
+
+def _arg(argv: list, flag: str) -> str:
+    for i, a in enumerate(argv):
+        if a == flag and i + 1 < len(argv):
+            return argv[i + 1]
+        if a.startswith(flag + "="):
+            return a.split("=", 1)[1]
+    return ""
+
+
+def main(argv: list) -> int:
+    from dotenv import load_dotenv
+
+    from tools import notion
+
+    load_dotenv(os.path.join(ROOT, ".env"))
+    try:
+        if "--undo" in argv:
+            print(undo())
+            return 0
+        since = _arg(argv, "--since")
+        if not since:
+            print("Say which days to copy, e.g.:\n  python -m tools.notion_tradelog --since 2026-11-30 "
+                  "[--until 2026-12-11] [--apply]")
+            return 2
+        print(run(since, _arg(argv, "--until"), apply="--apply" in argv))
+        return 0
+    except (SyncProblem, notion.NotionError) as e:
+        print(e)
+        return 1
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    sys.exit(main(sys.argv[1:]))

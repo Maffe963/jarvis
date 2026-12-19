@@ -155,6 +155,7 @@ def public_url() -> str | None:
 
 SHOTS_DIR = os.path.join(os.path.dirname(HERE), "memory", "screenshots")  # screenshots shown in the feed
 KEEP_SHOTS = 40
+_shot_seq = 0
 SHOT_NAME = re.compile(r"^shot-\d{8}-\d{6}-\d+\.jpg$")
 
 
@@ -162,10 +163,15 @@ def share_screenshot(jpeg: bytes, caption: str = "") -> None:
     """Show a screenshot in the dashboard's feed too (kept in memory/screenshots, the newest 40)."""
     try:
         os.makedirs(SHOTS_DIR, exist_ok=True)
-        name = f"shot-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.randbelow(10**6)}.jpg"
+        # The part after the time sorts in the order they were taken (it used to be random, so in a burst the newest
+        # could sort first and be the one cleared out), and the one just taken is never cleared.
+        global _shot_seq
+        _shot_seq = (_shot_seq + 1) % 1000
+        name = f"shot-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 10**9:09d}{_shot_seq:03d}.jpg"
         with open(os.path.join(SHOTS_DIR, name), "wb") as f:
             f.write(jpeg)
-        for old in sorted(n for n in os.listdir(SHOTS_DIR) if SHOT_NAME.match(n))[:-KEEP_SHOTS]:
+        older = sorted(n for n in os.listdir(SHOTS_DIR) if SHOT_NAME.match(n) and n != name)
+        for old in older[:max(0, len(older) - (KEEP_SHOTS - 1))]:
             os.remove(os.path.join(SHOTS_DIR, old))
         events.emit("jarvis", direction="out", text=caption or "📸 Screenshot", image=name)
     except OSError as e:
@@ -252,6 +258,11 @@ SETUP_KEYS = {
     "TELEGRAM_ALLOWED_USER_ID": ("Your Telegram user ID", "Only this account can control Jarvis", False),
     "DUFFEL_ACCESS_TOKEN": ("Duffel token", "Live flight prices for Turk (search only)", True),
     "ALPHAVANTAGE_API_KEY": ("Alpha Vantage key", "Market data for Frank and Reuben", True),
+    "NOTION_TOKEN": ("Notion token", "Jarvis reads your Notion, never writes: notion.so/profile/integrations > New "
+                     "integration with only Read content > copy its secret here. Then in Notion open your Trading "
+                     "Journal > ••• > Connections > add it (and any other page Jarvis may read)", True),
+    "NOTION_TRADING_JOURNAL": ("Notion Trading Journal link", "Optional: the journal's Notion link (blank = the "
+                               "database called Trading Journal)", False),
     "ELEVENLABS_API_KEY": ("ElevenLabs key", "A more natural voice", True),
     "SPOTIFY_CLIENT_ID": ("Spotify client ID", "Then Connect below", False),
     "GOOGLE_CLIENT_ID": ("Google client ID", "Google Calendar; then Connect below", False),

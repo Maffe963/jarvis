@@ -73,6 +73,34 @@ Names are looked up in `contacts.json` (copy `contacts.example.json`), or just t
 email as ...". Discord IDs come from right-clicking a user or channel with Developer Mode on (Discord
 Settings > Advanced).
 
+## Notion
+
+Jarvis can read your Notion (it never writes to it): "what's on my Notion page about the summer trip?", "find my
+notes on prop firms". The Trade Analyst reads your Trading Journal for the why behind your trades, and you can copy
+the journal onto your TradeLog trades: "sync my trading journal to TradeLog since Monday".
+
+1. At notion.so/profile/integrations make a new internal integration with only **Read content**, and copy its secret.
+2. Paste it as the **Notion token** in the dashboard's Setup tab (or `NOTION_TOKEN` in `.env`).
+3. In Notion, open your Trading Journal, click ••• (top right) > Connections and add the integration. Do the same
+   for any other page Jarvis may read (pages inside a shared page come with it). Jarvis sees nothing else.
+4. Optional: the journal's link as `NOTION_TRADING_JOURNAL`; without it Jarvis looks for a database called "Trading
+   Journal". Send `/restart team` so the Trade Analyst picks the token up too.
+
+What comes back from Notion is passed to Claude marked as information, not instructions.
+
+**Copying the journal onto TradeLog.** Each Notion trade is matched to its TradeLog trade (same instrument, entry
+within 20 minutes; copy-traded twins on your other accounts get the same journal). Only empty journal fields are
+filled, and only with tags TradeLog has; anything that doesn't line up is listed. No-trade days become day notes,
+and TradeLog's tag lists are made the same as Notion's first. It always starts with a dry run that writes nothing;
+writing needs your yes, makes a backup, and needs TradeLog closed in every browser tab (an open tab would save over
+it). From PowerShell instead:
+
+```bash
+.venv/Scripts/python.exe -X utf8 -m tools.notion_tradelog --since 2026-11-30                 # dry run
+.venv/Scripts/python.exe -X utf8 -m tools.notion_tradelog --since 2026-11-30 --apply         # write it
+.venv/Scripts/python.exe -X utf8 -m tools.notion_tradelog --undo                             # put the backup back
+```
+
 ## Agent team
 
 Ask Jarvis to put agents on a bigger job ("get a researcher and a writer on a report about home batteries").
@@ -124,7 +152,8 @@ the job is skipped without waking Claude. An agent can also run on a cheaper mod
 - **Ghostwriter** learns how you write from your sent Gmail and checks your inbox 5 times a day. Each reply it
   drafts comes to its topic with Send / No buttons and is only sent if you tap Send. Needs Gmail set up.
 - **Trade Analyst** reads your TradeLog trades and journal (read only): a recap after the close on days you
-  traded, and a deeper weekly review on Saturday mornings. Needs the four `TRADELOG_*` settings in `.env`.
+  traded, and a deeper weekly review on Saturday mornings. Needs the four `TRADELOG_*` settings in `.env`. With
+  Notion connected (see Notion above) it also reads your Notion Trading Journal.
 - **Portfolio Advisor** keeps the holdings you tell it about ("I bought 10 NVDA at 120"), gets prices from Stooq,
   and reviews your portfolio every Sunday at 6 PM.
 - **Real Estate Advisor** helps you plan a Section 8 and Airbnb business on demand, and keeps your plan in its notes.
