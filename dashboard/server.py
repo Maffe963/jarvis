@@ -155,6 +155,7 @@ def public_url() -> str | None:
 
 SHOTS_DIR = os.path.join(os.path.dirname(HERE), "memory", "screenshots")  # screenshots shown in the feed
 KEEP_SHOTS = 40
+_shot_seq = 0
 SHOT_NAME = re.compile(r"^shot-\d{8}-\d{6}-\d+\.jpg$")
 
 
@@ -162,10 +163,15 @@ def share_screenshot(jpeg: bytes, caption: str = "") -> None:
     """Show a screenshot in the dashboard's feed too (kept in memory/screenshots, the newest 40)."""
     try:
         os.makedirs(SHOTS_DIR, exist_ok=True)
-        name = f"shot-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.randbelow(10**6)}.jpg"
+        # The part after the time sorts in the order they were taken (it used to be random, so in a burst the newest
+        # could sort first and be the one cleared out), and the one just taken is never cleared.
+        global _shot_seq
+        _shot_seq = (_shot_seq + 1) % 1000
+        name = f"shot-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 10**9:09d}{_shot_seq:03d}.jpg"
         with open(os.path.join(SHOTS_DIR, name), "wb") as f:
             f.write(jpeg)
-        for old in sorted(n for n in os.listdir(SHOTS_DIR) if SHOT_NAME.match(n))[:-KEEP_SHOTS]:
+        older = sorted(n for n in os.listdir(SHOTS_DIR) if SHOT_NAME.match(n) and n != name)
+        for old in older[:max(0, len(older) - (KEEP_SHOTS - 1))]:
             os.remove(os.path.join(SHOTS_DIR, old))
         events.emit("jarvis", direction="out", text=caption or "📸 Screenshot", image=name)
     except OSError as e:
@@ -409,8 +415,9 @@ def snapshot() -> dict:
 
 SLASH_HELP = ("Commands (same as on Telegram):\n/stop - stop what I'm doing\n/screenshot - your screen (add left, "
               "right, main, all, an app or a browser tab)\n/voice on or /voice off - \"hey Jarvis\"\n/status - CPU, "
-              "memory and open apps\n/health - check that everything I need works\n/restart - restart me (/restart "
-              "team: the agent team, /restart all: both)\n/off - turn me off on the PC\n/help - this list\n\nAnything "
+              "memory and open apps\n/health - check that everything I need works\n/update - install the newest me from "
+              "GitHub and restart\n/logs - the end of my log (/logs team, /logs launcher, /logs crash; add 'errors' for "
+              "problems only)\n/restart - restart me (/restart team: the agent team, /restart all: both)\n/off - turn me off on the PC\n/help - this list\n\nAnything "
               "else you type, I do as if you'd said it.")
 
 
@@ -471,6 +478,20 @@ def _slash(text: str) -> str | None:
             threading.Timer(1.0, tray.turn_off).start()
             return None
         return "OK, staying on."
+    if command == "/update":
+        from tools import updater
+
+        reply, back = updater.install()
+        insights.forget("update")   # the Updates card shows the new state
+        if not back:
+            return reply
+        events.emit("jarvis", direction="out", text=f"⬆️ {reply}\nThis page reconnects when I'm back.")
+        updater._restart_after_reply(back)
+        return None
+    if command == "/logs":
+        from tools import logs
+
+        return logs.for_phone(arg)
     if command == "/on":
         return "I'm already on. 👍"
     return "I don't know that command. /help shows what I can do."

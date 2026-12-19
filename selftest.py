@@ -29,8 +29,16 @@ def check(name: str, ok) -> None:
         failures.append(name)
 
 
+# Sections to leave out, e.g. JARVIS_SELFTEST_SKIP=speaker on a machine with no sound card (the Windows test machine
+# GitHub runs this on for every pull request).
+SKIP = {s.strip().lower() for s in os.environ.get("JARVIS_SELFTEST_SKIP", "").split(",") if s.strip()}
+
+
 def section(name: str, run) -> None:
     print(f"\n== {name}")
+    if any(name.lower().startswith(s) for s in SKIP):
+        print(f"skip {name} (JARVIS_SELFTEST_SKIP)")
+        return
     try:
         run()
     except Exception as e:
@@ -284,7 +292,7 @@ def memory() -> None:
     try:
         files.allowed_folders = lambda: []  # not your real grants: they may well cover the temp folder
         check("a vault outside the folders Jarvis may read isn't searched", "Curry" not in search.recall("thai basil"))
-        files.allowed_folders = lambda: [TMP]
+        files.allowed_folders = lambda: [os.path.realpath(TMP)]   # like the real list: Windows' short names expanded
         check("your own vault notes are found once the folder is allowed", "Curry" in search.recall("thai basil"))
     finally:
         files.allowed_folders = real
@@ -398,7 +406,12 @@ def claude_code_crash() -> None:
 
     # A stand-in for Claude Code that prints its error as plain text (not JSON) and exits, like a real failure
     fake = "import sys; sys.stdin.readline(); print('API Error: 529 overloaded_error', flush=True); sys.exit(3)"
-    session = brain.ClaudeCodeSession("test", set(), threading.Event(), label="selftest")
+    real_which = shutil.which   # the session looks for Claude Code first; this test doesn't need it installed
+    shutil.which = lambda name, *a, **k: sys.executable if name == "claude" else real_which(name, *a, **k)
+    try:
+        session = brain.ClaudeCodeSession("test", set(), threading.Event(), label="selftest")
+    finally:
+        shutil.which = real_which
     session._cmd = [sys.executable, "-c", fake, "--system-prompt", "test"]
     printed = []
     brain.print = lambda *a, **k: printed.append(" ".join(map(str, a)))  # type: ignore[attr-defined]
@@ -724,6 +737,96 @@ def tradelog_import() -> None:
           and nt.align_tags(f2, t2, notion_tags)[:2] == (f2, t2) and tag_fields[0]["options"][0] == "Full target")
 
 
+def updates_and_logs() -> None:
+    from tools import logs, updater
+
+    # logs: secrets blanked out, problem lines marked, only known files
+    os.environ["SELFTEST_BOT_TOKEN"] = "123456:SECRETVALUE-abcdefghijklmnop"
+    try:
+        text = logs.redact("POST https://api.telegram.org/bot123456:SECRETVALUE-abcdefghijklmnop/sendMessage failed "
+                           "?token=abc123def456 Bearer abcdefghijklmnopqrstuvwx sk-ant-api03-abcdefghijkl")
+    finally:
+        os.environ.pop("SELFTEST_BOT_TOKEN", None)
+    check("logs blank out tokens, keys and .env secrets",
+          "SECRETVALUE" not in text and "abc123def456" not in text and "abcdefghijklmnopqrstuvwx" not in text
+          and "sk-ant-api03" not in text and "failed" in text)
+    check("problem lines in logs are marked", logs.level("[team] Turk's job failed: boom") == "error"
+          and logs.level("retrying in 5 s") == "warn" and logs.level("Jarvis started") == "")
+    real_memory = logs.MEMORY
+    logs.MEMORY = os.path.join(TMP, "logs-memory")
+    try:
+        os.makedirs(os.path.join(logs.MEMORY, "team"))
+        with open(os.path.join(logs.MEMORY, "jarvis.log"), "w", encoding="utf-8") as f:
+            f.write("".join(f"line {i}\n" for i in range(500)) + "Traceback (most recent call last): boom\n")
+        info = logs.tail("jarvis", 50)
+        phone = logs.for_phone("errors")
+        check("the end of a log is read, newest last, with its problems",
+              len(info["lines"]) == 50 and info["lines"][-1]["level"] == "error" and "Traceback" in phone
+              and "line 3" not in phone)
+        check("a missing log is said plainly, and only Jarvis's own logs can be read",
+              "no agent team log" in logs.for_phone("team").lower() and not logs.tail("launcher")["exists"]
+              and "../" not in "".join(logs.LOGS[n][1] for n in logs.LOGS))
+    finally:
+        logs.MEMORY = real_memory
+
+    # updates: a PC with its own changes gets them saved to a branch, then takes GitHub's version
+    git = shutil.which("git")
+    if not git:
+        print("skip the update checks (git isn't installed)")
+        return
+    folder = os.path.join(TMP, "update")
+    who = ["-c", "user.name=Selftest", "-c", "user.email=selftest@localhost"]
+    run = lambda cwd, *a: subprocess.run([git, *who, *a], cwd=cwd, capture_output=True, text=True)
+    origin, pc, dev = (os.path.join(folder, n) for n in ("origin.git", "pc", "dev"))
+    os.makedirs(folder)
+    run(folder, "init", "-q", "--bare", "-b", "main", origin)
+    run(folder, "clone", "-q", origin, dev)
+    for name, text in (("app.py", "v1\n"), ("notes.md", "a\n")):
+        with open(os.path.join(dev, name), "w") as f:
+            f.write(text)
+    run(dev, "add", "-A"); run(dev, "commit", "-q", "-m", "first"); run(dev, "push", "-q", "origin", "HEAD:main")
+    run(folder, "clone", "-q", origin, pc)
+    with open(os.path.join(dev, "app.py"), "w") as f:
+        f.write("v2\n")
+    with open(os.path.join(dev, "new_tool.py"), "w") as f:
+        f.write("from github\n")
+    run(dev, "add", "-A"); run(dev, "commit", "-q", "-m", "Better app"); run(dev, "push", "-q", "origin", "HEAD:main")
+    with open(os.path.join(pc, "notes.md"), "w") as f:   # edited on the PC
+        f.write("edited on the PC\n")
+    with open(os.path.join(pc, "new_tool.py"), "w") as f:   # a new file on the PC that GitHub also adds
+        f.write("the PC's own version\n")
+    real_root = updater.ROOT
+    updater.ROOT = pc
+    real_flag = getattr(subprocess, "CREATE_NO_WINDOW", None)
+    if real_flag is None:
+        subprocess.CREATE_NO_WINDOW = 0   # only Windows has it
+    try:
+        new, problem, local = updater._pending()
+        check("an update sees what's new and what the PC has of its own",
+              new == ["Better app"] and not problem and "1 changed file" in local)
+        installed, note = updater.pull()
+        with open(os.path.join(pc, "app.py")) as f:
+            updated = f.read() == "v2\n"
+        branches = run(origin, "branch", "--list", "pc-work-*").stdout.split()
+        saved = branches[0] if branches else ""
+        kept = run(origin, "show", f"{saved}:notes.md").stdout == "edited on the PC\n" and \
+            run(origin, "show", f"{saved}:new_tool.py").stdout == "the PC's own version\n"
+        check("updating saves the PC's own changes to a pushed branch, then installs GitHub's version",
+              installed == ["Better app"] and updated and saved and kept and saved in note
+              and not run(pc, "status", "--porcelain", "--untracked-files=no").stdout.strip())
+        check("nothing new means nothing changes", updater.pull() == ([], ""))
+        with open(os.path.join(pc, ".git", "MERGE_HEAD"), "w") as f:
+            f.write(run(pc, "rev-parse", "HEAD").stdout)
+        with open(os.path.join(dev, "app.py"), "w") as f:
+            f.write("v3\n")
+        run(dev, "commit", "-qam", "v3"); run(dev, "push", "-q", "origin", "HEAD:main")
+        check("a half-finished merge on the PC stops the update", "half-finished" in updater.install()[0])
+    finally:
+        updater.ROOT = real_root
+        if real_flag is None:
+            del subprocess.CREATE_NO_WINDOW
+
+
 if __name__ == "__main__":
     os.environ.pop("JARVIS_QUIET_HOURS", None)
     for name, run in [("Imports", imports), ("Speaker", speaker), ("Keepalive", keepalive),
@@ -732,7 +835,8 @@ if __name__ == "__main__":
                       ("Spending ledger", spending_ledger), ("Claude Code crash", claude_code_crash),
                       ("Documents, prices, downloads", documents_prices_downloads),
                       ("Travel and safety", travel_and_safety), ("Flight scan", flight_scan),
-                      ("Dashboard screenshots", dashboard_screenshots), ("TradeLog import", tradelog_import)]:
+                      ("Dashboard screenshots", dashboard_screenshots), ("TradeLog import", tradelog_import),
+                      ("Updates and logs", updates_and_logs)]:
         section(name, run)
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n{'All checks passed.' if not failures else f'{len(failures)} failed: ' + '; '.join(failures)}", flush=True)

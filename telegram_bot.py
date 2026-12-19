@@ -50,6 +50,8 @@ HELP = ("Message me like you'd talk to Jarvis (text or a voice note), e.g. \"ope
         "/stop - stop what I'm doing\n/screenshot - see your screen (add left, right, main, all, or an app like spotify)\n"
         "/voice off - stop listening for 'hey Jarvis' (/voice on to turn it back on)\n"
         "/status - CPU, memory and open apps\n/health - check that everything I need works\n"
+        "/update - install the newest Jarvis from GitHub and restart\n"
+        "/logs - the end of my log (/logs team, /logs launcher, /logs crash; add 'errors' for problems only)\n"
         "/dashboard - a link to the agent dashboard\n"
         "/restart - restart Jarvis (/restart team: the agent team, /restart all: both)\n"
         "/off - turn Jarvis off on the PC\n/help - this message")
@@ -65,6 +67,8 @@ COMMANDS = [
     ("voice", "Voice activation: /voice on or /voice off"),
     ("status", "CPU, memory and open apps"),
     ("health", "Check that everything Jarvis needs works"),
+    ("update", "Install the newest Jarvis from GitHub and restart"),
+    ("logs", "The end of Jarvis's log (add team, launcher or crash)"),
     ("dashboard", "Link to the agent dashboard"),
     ("help", "What Jarvis can do"),
 ]
@@ -480,6 +484,12 @@ class PhoneJarvis:
                       "The dashboard only opens on the PC right now. To open it from your phone, install Tailscale on "
                       "the PC and your phone (same account), set JARVIS_DASHBOARD_URL=auto in .env, then send "
                       "/restart and /dashboard again. /health says if anything's missing.")
+        elif command == "/update":
+            threading.Thread(target=self._update, daemon=True).start()   # fetching from GitHub takes a moment
+        elif command == "/logs":
+            from tools import logs
+
+            self.send(logs.for_phone(arg))
         elif command == "/on":
             self.send("Jarvis is already on. 👍")
         elif command == "/restart":
@@ -507,6 +517,18 @@ class PhoneJarvis:
 
         self.send("🔄 Restarting Jarvis. I'll message you when I'm back.")  # the new Jarvis says so
         updater._restart_after_reply()
+
+    def _update(self) -> None:
+        """/update: install what's new on GitHub (this PC's own changes go to a branch first), say what, then restart."""
+        from tools import updater
+
+        self.send("🔄 Checking GitHub for updates...")
+        reply, back = updater.install()
+        self.send(("⬆️ " if back else "") + reply)
+        if back:
+            if self.working.is_set():
+                self.cancel_task()   # like /restart: don't wait for the task in progress
+            updater._restart_after_reply(back)
 
     def _off(self) -> None:
         if self._ask("Turn Jarvis off on the PC?" + ("" if launcher_running() else " You won't be able to "
