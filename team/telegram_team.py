@@ -22,7 +22,7 @@ import traceback
 import urllib.error
 import urllib.request
 
-from team import agents, approvals, cards, events, messages, messenger
+from team import agents, approvals, cards, events, lessons, messages, messenger
 from telegram_bot import MAX_MESSAGE, TelegramAPI, _env, incoming_file, save_incoming
 
 STATE_FILE = os.path.join(messages.FOLDER, "telegram.json")  # the group, and which topic is whose
@@ -33,13 +33,14 @@ HELP = ("This is your agent team. Each agent gets its own topic here: whatever y
         "/team - what each agent is doing\n"
         "/stop - in an agent's topic, stop it (or /stop name, /stop all)\n"
         "/result - in an agent's topic, its final result (or /result name)\n"
+        "/lessons - in an agent's topic, what it has learned from you (or /lessons name)\n"
         "/clear - take finished agents off the team and close their topics\n"
         "/help - this message\n\n"
         "Send a photo, screenshot, video or file in an agent's topic to give it to that agent. In General, start "
         "with an agent's name instead: \"Video Editor: make this vertical\".")
 COMMANDS = [("new", "Start an agent: Name | role | task"), ("code", "Start a coder: repo | task"), ("team", "What each agent is doing"),
             ("stop", "Stop this agent (or: /stop name, /stop all)"), ("result", "This agent's final result"),
-            ("clear", "Take finished agents off the team"),
+            ("clear", "Take finished agents off the team"), ("lessons", "What this agent has learned from you"),
             ("help", "How the team chat works")]
 MARKS = {"done": "✅", "failed": "⚠️", "stopped": "⏹"}
 
@@ -258,7 +259,8 @@ class TeamBot:
                     self.post(f"🧩 {helper.name}: {text}", self._topic(sender), quiet=True)
                 elif self._topic(sender):  # a scheduled report waits for the digest; an answer to you buzzes now
                     loud = messenger.notify_now(self._name(sender), text, answer=e.get("asked", False))
-                    self.post(f"💭 {text}", self._topic(sender), quiet=not loud)
+                    self.post(f"💭 {text}", self._topic(sender), quiet=not loud,
+                              **({"reply_markup": feedback_buttons(e["msg"])} if e.get("msg") else {}))
                 return
             if to == "user":
                 loud = messenger.notify_now(self._name(sender), f"asked you: {text}", urgent=True)
@@ -276,7 +278,8 @@ class TeamBot:
             self.post(f"🧩 {self._name(e['agent'])} is done.", self._topic(e["agent"]), quiet=True)  # the specialist reports
         elif kind == "result":
             loud = messenger.notify_now(self._name(e["agent"]), f"finished: {e['text']}", answer=True)
-            self.post(f"✅ Result:\n\n{e['text']}", self._topic(e["agent"]), quiet=not loud)
+            self.post(f"✅ Result:\n\n{e['text']}", self._topic(e["agent"]), quiet=not loud,
+                      **({"reply_markup": feedback_buttons(e["msg"])} if e.get("msg") else {}))
             self.post(f"✅ {self._name(e['agent'])} finished.", self._all_topic(), quiet=True)
         elif kind == "status" and getattr(agents.find(e["agent"]), "parent", ""):
             return  # a helper's ups and downs don't rename its specialist's topic
@@ -379,6 +382,9 @@ class TeamBot:
             except Exception as e:
                 print(f"[team telegram] couldn't acknowledge a tap: {e}")
             prefix, approval, choice = (query.get("data", "").split(":") + ["", ""])[:3]
+            if prefix == "fb":  # 👍/👎 on an agent's answer
+                threading.Thread(target=self._feedback, args=(approval, choice, query["message"]), daemon=True).start()
+                return
             if prefix != "ap":
                 return
             if choice == "details":
@@ -435,9 +441,25 @@ class TeamBot:
             self._reply(message, f"{here.name} has {here.status if here.status != 'done' else 'finished'}. "
                                  "Start a new agent with /new.")
         else:
+            if lessons.FEEDBACK_PROMPT in ((message.get("reply_to_message") or {}).get("text") or ""):
+                text = f"👎 {text}"  # what to do differently, after a 👎: a correction to learn from
             result = agents.deliver("user", here.id, text, via="telegram")
             if not result.startswith("Sent"):
                 self._reply(message, result)
+
+    def _feedback(self, msg: str, vote: str, message: dict) -> None:
+        """A 👍/👎 tap here: counted, the buttons replaced by the vote, and after 👎 a question about what to change."""
+        result = lessons.feedback(msg, vote)
+        thread = message.get("message_thread_id")
+        try:
+            self._call("editMessageReplyMarkup", chat_id=self.chat_id, message_id=message["message_id"],
+                       reply_markup={"inline_keyboard": [[{"text": "👍 Thanks" if vote == "up" else "👎 Noted",
+                                                            "callback_data": "fb:done:x"}]]})
+        except Exception:
+            pass
+        if result.get("ok") and vote == "down":
+            self.post(f"👎 Got it. {lessons.FEEDBACK_PROMPT} Reply to this message and {result['agent']} will "
+                      "learn from it.", thread)
 
     def _route_by_name(self, message: dict, attached: tuple | None, words: str) -> None:
         """A message or file in General goes to the agent whose name it starts with ("Video Editor: cut this")."""
@@ -510,6 +532,8 @@ class TeamBot:
         elif command == "/result":
             target = arg or (here.id if here else "")
             self._reply(message, agents.agent_result(target) if target else "Whose result? /result name")
+        elif command == "/lessons":
+            self._reply(message, lessons.list_text(arg or (here.name if here else "")))
         else:
             self._reply(message, "I don't know that command. /help shows what I can do.")
 
@@ -553,6 +577,12 @@ def _send_part(call, params: dict) -> dict:
 
 # Agent messages in your Jarvis chat start like telegram_bot.AGENT_HEADS, so replying to one reaches that agent.
 REPLY_HINT = "\n\n(Reply to this message to answer {name}.)"
+
+
+def feedback_buttons(msg) -> dict:
+    """👍/👎 under an agent's answer (team/lessons.py): 👍 strengthens what it learned, 👎 asks what to change."""
+    return {"inline_keyboard": [[{"text": "👍", "callback_data": f"fb:{msg}:up"},
+                                 {"text": "👎", "callback_data": f"fb:{msg}:down"}]]}
 
 
 class OneChat:
@@ -633,7 +663,8 @@ class OneChat:
                 while len(self._approvals) > 200:  # answered ones are removed; this only caps lost ones
                     self._approvals.pop(next(iter(self._approvals)))
             return
-        self.send(text, quiet)
+        rated = e.get("msg") and (e["type"] == "result" or (e["type"] == "message" and e.get("kind") == "update"))
+        self.send(text, quiet, **({"reply_markup": feedback_buttons(e["msg"])} if rated else {}))
 
     def _follow(self) -> None:
         listener = events.subscribe()

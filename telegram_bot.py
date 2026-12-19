@@ -51,6 +51,7 @@ HELP = ("Message me like you'd talk to Jarvis (text or a voice note), e.g. \"ope
         "/voice off - stop listening for 'hey Jarvis' (/voice on to turn it back on)\n"
         "/status - CPU, memory and open apps\n/health - check that everything I need works\n"
         "/dashboard - a link to the agent dashboard\n"
+        "/lessons - what your agents have learned from you (add a name for one agent); tap 👍/👎 under their answers\n"
         "/restart - restart Jarvis (/restart team: the agent team, /restart all: both)\n"
         "/off - turn Jarvis off on the PC\n/help - this message")
 
@@ -66,6 +67,7 @@ COMMANDS = [
     ("status", "CPU, memory and open apps"),
     ("health", "Check that everything Jarvis needs works"),
     ("dashboard", "Link to the agent dashboard"),
+    ("lessons", "What your agents have learned from you"),
     ("help", "What Jarvis can do"),
 ]
 
@@ -371,6 +373,9 @@ class PhoneJarvis:
                 threading.Thread(target=self._team_approval, args=(key[5:], choice == "yes", query["message"]),
                                  daemon=True).start()
                 return
+            if key.startswith("fb:"):  # 👍/👎 on an agent's answer (team/lessons.py)
+                threading.Thread(target=self._feedback, args=(key[3:], choice, query["message"]), daemon=True).start()
+                return
             if key in self._answers:
                 event, answer = self._answers[key]
                 answer.append(choice == "yes")
@@ -398,6 +403,10 @@ class PhoneJarvis:
         text = (message.get("text") or "").strip()
         agent = agent_replied_to(message)
         if agent and text and not text.startswith("/"):  # a reply to an agent's message goes to that agent
+            from team import lessons
+
+            if lessons.FEEDBACK_PROMPT in (message.get("reply_to_message") or {}).get("text", ""):
+                text = f"👎 {text}"  # what to do differently, after a 👎: a correction it learns from
             threading.Thread(target=self._to_agent, args=(agent, text), daemon=True).start()
             return
         if text.startswith("/"):
@@ -422,6 +431,24 @@ class PhoneJarvis:
         except Exception as e:
             result = f"Couldn't reach the agent team ({e}), so {agent} didn't get that."
         self.send(f"➡️ {result}" if str(result).startswith("Sent") else str(result))
+
+    def _feedback(self, msg: str, vote: str, message: dict) -> None:
+        """👍/👎 on an agent's answer: counted (👍 strengthens what it learned), the buttons replaced by the vote, and
+        after 👎 a question whose reply goes to the agent as a correction."""
+        from team import lessons
+
+        if msg == "done":
+            return
+        result = lessons.feedback(msg, vote)
+        try:
+            self.api.call("editMessageReplyMarkup", chat_id=message["chat"]["id"], message_id=message["message_id"],
+                          reply_markup={"inline_keyboard": [[{"text": "👍 Thanks" if vote == "up" else "👎 Noted",
+                                                               "callback_data": "fb:done:x"}]]})
+        except Exception:
+            pass
+        if result.get("ok") and vote == "down":  # starts like an agent's message, so a reply reaches that agent
+            self.send(f"🤖 {result['agent']}: 👎 Got it. {lessons.FEEDBACK_PROMPT} (Reply to this message and I'll "
+                      "learn from it.)")
 
     def _team_approval(self, approval: str, yes: bool, message: dict) -> None:
         """Pass an agent's Yes/No tap to the team. The team marks the message answered; if the question had
@@ -467,6 +494,10 @@ class PhoneJarvis:
                 self.send(("🎙 " if wanted == "on" else "🔇 ") + voice_settings.set_listening(wanted == "on"))
             else:
                 self.send(f"Voice activation is {'on' if mic.listening() else 'off'}. Send /voice on or /voice off.")
+        elif command == "/lessons":
+            from team import lessons
+
+            self.send(lessons.list_text(arg.strip()))
         elif command == "/health":
             from tools import health
 
