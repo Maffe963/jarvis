@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-12-19",
+      "title": "Encrypted nightly backups",
+      "detail": "Set a backup password in the Setup tab and Jarvis backs up what couldn't be replaced if the PC's disk died (the agents' notebooks, your cookbook, spending, chat history, saved facts, reminders, lists and .env) every night at 3:30, encrypted, to OneDrive\\Jarvis backups, keeping the last 14. /backup makes one now, the System tab shows the last one, and /health warns if none has worked for 3 days. Keep the password in a password manager too: it's the only way to open a backup."
+    },
+    {
+      "date": "2026-12-19",
       "title": "Every change is tested on Windows first",
       "detail": "Each pull request now runs Jarvis's selftest on a Windows machine on GitHub before it can be merged, so a change can't quietly break Jarvis on your PC. The result shows as a check on the pull request."
     },
