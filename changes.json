@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-12-19",
+      "title": "Behaviour tests for the agents",
+      "detail": "agent_tests.py sends each agent a few fixed requests with its real instructions and checks the answers against the rules it must keep: Turk shows both legs of a round trip and never books, Rusty never serves an allergen, Frank never gives a trading signal, Danny never submits an application, Saul never sends without your tap, and nobody writes ** or #. Nothing is sent, saved or searched. Run it after changing an agent; on GitHub it runs by itself when an agent's instructions change, once the Claude token secret is added."
+    },
+    {
+      "date": "2026-12-19",
       "title": "Every change is tested on Windows first",
       "detail": "Each pull request now runs Jarvis's selftest on a Windows machine on GitHub before it can be merged, so a change can't quietly break Jarvis on your PC. The result shows as a check on the pull request."
     },

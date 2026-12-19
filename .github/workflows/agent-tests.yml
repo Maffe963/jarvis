@@ -1,0 +1,57 @@
+# Runs agent_tests.py (the agents' behaviour tests, on Claude) when an agent's instructions or the shared agent
+# prompt change in a pull request, or when started by hand from the Actions tab. Needs the CLAUDE_CODE_OAUTH_TOKEN
+# repository secret (run `claude setup-token` on the PC and add it under Settings > Secrets and variables >
+# Actions), the same one the Claude review uses; without it this is skipped. Each run uses a little of your plan.
+name: Agent behaviour tests
+
+on:
+  pull_request:
+    paths:
+      - "agents/**"
+      - "team/agents.py"
+      - "team/standing.py"
+      - "agent_tests.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  agents:
+    name: Agent behaviour tests
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      HAS_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.HAS_TOKEN == 'true'
+
+      - uses: actions/setup-python@v5
+        if: env.HAS_TOKEN == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - uses: actions/setup-node@v4
+        if: env.HAS_TOKEN == 'true'
+        with:
+          node-version: "20"
+
+      - name: Install Claude Code and Jarvis's requirements
+        if: env.HAS_TOKEN == 'true'
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          python -m pip install -r requirements.txt
+
+      - name: Run the agent tests
+        if: env.HAS_TOKEN == 'true'
+        env:
+          PYTHONUTF8: "1"
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: python -X utf8 agent_tests.py
+
+      - name: Skipped (no CLAUDE_CODE_OAUTH_TOKEN secret)
+        if: env.HAS_TOKEN != 'true'
+        run: echo "Add the CLAUDE_CODE_OAUTH_TOKEN repository secret to run the agent behaviour tests."

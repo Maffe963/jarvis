@@ -152,7 +152,9 @@ Specialists only ping you when something needs you: a question, a Yes/No approva
 report with something worth telling you (a check that finds nothing stays silent). Everything else (agents talking
 to each other, status changes) still shows in the group and on the dashboard, but arrives silently.
 
-Change an agent's instructions or schedule in its own file in `agents/`, then send `/restart team`. Set `"enabled": false` to turn
+Change an agent's instructions or schedule in its own file in `agents/`, then send `/restart team`. To check a change didn't make an agent worse, run
+`.venv/Scripts/python.exe -X utf8 agent_tests.py` (a few fixed requests per agent, checked against its rules; uses a
+little of your plan, sends and saves nothing; add agent names to run just those). Set `"enabled": false` to turn
 one off. `/stop` in an agent's topic pauses it until the team restarts. They give information and analysis, not
 financial, legal or tax advice.
 
