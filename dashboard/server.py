@@ -409,8 +409,9 @@ def snapshot() -> dict:
 
 SLASH_HELP = ("Commands (same as on Telegram):\n/stop - stop what I'm doing\n/screenshot - your screen (add left, "
               "right, main, all, an app or a browser tab)\n/voice on or /voice off - \"hey Jarvis\"\n/status - CPU, "
-              "memory and open apps\n/health - check that everything I need works\n/restart - restart me (/restart "
-              "team: the agent team, /restart all: both)\n/off - turn me off on the PC\n/help - this list\n\nAnything "
+              "memory and open apps\n/health - check that everything I need works\n/update - install the newest me from "
+              "GitHub and restart\n/logs - the end of my log (/logs team, /logs launcher, /logs crash; add 'errors' for "
+              "problems only)\n/restart - restart me (/restart team: the agent team, /restart all: both)\n/off - turn me off on the PC\n/help - this list\n\nAnything "
               "else you type, I do as if you'd said it.")
 
 
@@ -471,6 +472,20 @@ def _slash(text: str) -> str | None:
             threading.Timer(1.0, tray.turn_off).start()
             return None
         return "OK, staying on."
+    if command == "/update":
+        from tools import updater
+
+        reply, back = updater.install()
+        insights.forget("update")   # the Updates card shows the new state
+        if not back:
+            return reply
+        events.emit("jarvis", direction="out", text=f"⬆️ {reply}\nThis page reconnects when I'm back.")
+        updater._restart_after_reply(back)
+        return None
+    if command == "/logs":
+        from tools import logs
+
+        return logs.for_phone(arg)
     if command == "/on":
         return "I'm already on. 👍"
     return "I don't know that command. /help shows what I can do."

@@ -169,6 +169,19 @@ and Spotify are checked when Jarvis starts and every hour. Send `/health`, or as
 full list any time. Without Claude, the offline brain only does simple things (apps, volume, music, timers) and
 says so instead of guessing.
 
+**Logs without the PC:** the dashboard's System tab shows the end of Jarvis's, the agent team's, the launcher's and
+the crash log, newest first, with problem lines in red (tick "problems only" to see just those). On Telegram or in
+the dashboard, `/logs` sends the end of Jarvis's log; `/logs team`, `/logs launcher` or `/logs crash` the others, and
+adding `errors` keeps only the problem lines. Passwords, tokens and keys are blanked out before anything is shown.
+
+## Updating Jarvis
+
+Send `/update` on Telegram or in the dashboard, press **Update now** in the dashboard's System tab, or say "update
+yourself". Jarvis installs what's new on GitHub (and any new packages), says what changed, and restarts. If the code
+on the PC has changes of its own (files edited there, or commits that aren't on GitHub), they're saved first to a new
+`pc-work-<date>` branch and pushed to GitHub, so nothing is lost; ask for that branch to be merged when you want those
+changes back. The update only stops for a half-finished merge on the PC.
+
 ## The dashboard as an app
 
 The dashboard's **Chat** tab is the main way to use Jarvis: a conversation with him and with each agent, with

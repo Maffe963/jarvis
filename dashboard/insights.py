@@ -42,6 +42,12 @@ def _cached(key: str, seconds: float, make):
     return value
 
 
+def forget(key: str) -> None:
+    """Drop a cached value so the next request makes it fresh (e.g. the Updates card after /update)."""
+    with _cache_lock:
+        _cache.pop(key, None)
+
+
 def _json_file(path: str, default):
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -460,8 +466,22 @@ def setup() -> dict:
     return server.setup_status()
 
 
+def updates() -> dict:
+    """The Updates card: what's new on GitHub (checked at most every 5 minutes: it asks GitHub)."""
+    from tools import updater
+
+    return _cached("update", 300, updater.status)
+
+
+def logs() -> dict:
+    """The Logs card: the end of each log file, secrets blanked out."""
+    from tools import logs as log_files
+
+    return log_files.overview()
+
+
 PLAIN = {"usage": usage_report, "system": system, "memory": memory, "summary": summary, "changes": upkeep.overview,
-         "setup": setup}
+         "setup": setup, "update": updates, "logs": logs}
 
 
 def get(tab: str, team: dict) -> object:

@@ -1,11 +1,14 @@
-"""Jarvis updates itself from GitHub ("update yourself"), then restarts.
+"""Jarvis updates itself from GitHub ("update yourself", /update on Telegram or in the dashboard), then restarts.
 
-Only fast-forward updates are applied, and never over unsaved local code changes.
+If the code on this PC has changes of its own (edited files, or commits that aren't on GitHub), they're saved first
+to a new pc-work-<date> branch, pushed to GitHub when possible, and the update goes ahead: nothing is lost, and the
+saved branch can be merged later. A half-finished merge, or a copy that isn't on a branch, still stops the update.
 """
 import os
 import shutil
 import subprocess
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PYTHON = os.path.join(ROOT, ".venv", "Scripts", "python.exe")
@@ -44,30 +47,95 @@ def _git(*args: str, timeout: int = 60) -> subprocess.CompletedProcess:
                           creationflags=subprocess.CREATE_NO_WINDOW)
 
 
-def _pending() -> tuple[list[str], str | None]:
-    """(new commits on GitHub, a reason updating isn't possible)."""
+def _branch() -> str:
+    return _git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+
+
+def _in_progress() -> bool:
+    """A merge, rebase or cherry-pick left half-done on this PC."""
+    for marker in ("MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD"):
+        path = _git("rev-parse", "--git-path", marker).stdout.strip()
+        if path and os.path.exists(os.path.join(ROOT, path)):
+            return True
+    return False
+
+
+def _pending() -> tuple[list[str], str | None, str]:
+    """(new commits on GitHub, a reason updating isn't possible, what this PC has of its own that an update would
+    first save to a branch: '' when nothing)."""
     fetch = _git("fetch", "--quiet", "origin")
     if fetch.returncode != 0:
-        return [], f"Couldn't reach GitHub: {fetch.stderr.strip()[:200]}"
-    branch = _git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+        return [], f"Couldn't reach GitHub: {fetch.stderr.strip()[:200]}", ""
+    branch = _branch()
+    if branch in ("", "HEAD"):
+        return [], "The code on this PC isn't on a branch (detached HEAD), so I won't update it.", ""
+    if _git("rev-parse", "--verify", "--quiet", f"origin/{branch}").returncode != 0:
+        return [], f"GitHub has no '{branch}' branch to update from.", ""
     new = _git("log", "--format=%s", f"HEAD..origin/{branch}").stdout.splitlines()
-    if _git("status", "--porcelain", "--untracked-files=no").stdout.strip():
-        return new, "There are code changes on this PC that aren't committed, so I won't overwrite them."
-    if _git("rev-list", "--count", f"origin/{branch}..HEAD").stdout.strip() not in ("", "0"):
-        return new, "This PC has commits that aren't on GitHub yet; push them first, then update."
-    return new, None
+    if _in_progress():
+        return new, "A merge or rebase is half-finished on this PC; finish or abort it first.", ""
+    edited = [line for line in _git("status", "--porcelain", "--untracked-files=no").stdout.splitlines() if line.strip()]
+    ahead = int(_git("rev-list", "--count", f"origin/{branch}..HEAD").stdout.strip() or 0)
+    local = ", ".join(part for part in (f"{len(edited)} changed file(s)" if edited else "",
+                                        f"{ahead} commit(s) that aren't on GitHub" if ahead else "") if part)
+    return new, None, local
+
+
+def _park_local_changes(branch: str) -> str:
+    """Save what this PC has of its own (edited tracked files, local commits, and new files an update would
+    overwrite) on a new pc-work-<date> branch, push it to GitHub if possible, and leave `branch` checked out and clean
+    at its last commit, ready to update. Returns a note for the user. Raises UpdateProblem with nothing changed if the
+    changes couldn't be saved."""
+    saved = f"pc-work-{time.strftime('%Y%m%d-%H%M%S')}"
+    if _git("switch", "-c", saved).returncode != 0:   # the working copy's changes come along
+        raise UpdateProblem("Couldn't save this PC's changes to a branch, so nothing was updated.")
+    incoming = set(_git("ls-tree", "-r", "--name-only", f"origin/{branch}").stdout.splitlines())
+    in_the_way = [p for p in _git("ls-files", "--others", "--exclude-standard").stdout.splitlines() if p in incoming]
+    _git("add", "-u")   # only files git already tracks: never ignored ones like .env or memory/
+    if in_the_way:
+        _git("add", "--", *in_the_way)
+    if _git("diff", "--cached", "--quiet").returncode != 0:
+        who = [] if _git("config", "user.email").stdout.strip() else ["-c", "user.name=Jarvis",
+                                                                      "-c", "user.email=jarvis@localhost"]
+        commit = _git(*who, "commit", "--no-verify", "-q", "-m",
+                      "Changes made on the PC (saved by Jarvis before updating)")
+        if commit.returncode != 0:
+            _git("reset", "-q")   # unstage, keep the edits
+            _git("switch", branch)
+            _git("branch", "-D", saved)
+            raise UpdateProblem(f"Couldn't save this PC's changes, so nothing was updated: {commit.stderr.strip()[:200]}")
+    push = _git("push", "-q", "-u", "origin", saved, timeout=120)
+    if _git("switch", "-q", branch).returncode != 0:
+        raise UpdateProblem(f"Saved this PC's changes on the branch {saved}, but couldn't switch back to {branch}; "
+                            "nothing was updated.")
+    if push.returncode == 0:
+        return f"Your changes on this PC were saved to the branch {saved} on GitHub, so nothing was lost (ask me to merge them)."
+    return (f"Your changes on this PC were saved to the branch {saved} on this PC (pushing it to GitHub failed: "
+            f"{push.stderr.strip()[:150]}).")
+
+
+def status() -> dict:
+    """For the dashboard's Updates card: what's new on GitHub, what this PC has of its own, or why it can't update."""
+    try:
+        new, problem, local = _pending()
+    except Exception as e:
+        return {"new": [], "count": 0, "problem": f"Couldn't check: {e}", "local": "", "checked": time.time()}
+    return {"new": new[:15], "count": len(new), "problem": problem or "", "local": local, "checked": time.time()}
 
 
 def check_for_updates() -> str:
     try:
-        new, problem = _pending()
+        new, problem, local = _pending()
     except Exception as e:
         return f"Couldn't check for updates: {e}"
     if not new:
         return "Jarvis is up to date." + (f" (Note: {problem})" if problem and "reach" not in problem else "")
     listing = "\n".join(f"- {line}" for line in new[:15]) + (f"\n...and {len(new) - 15} more" if len(new) > 15 else "")
+    if problem:
+        return f"{len(new)} update(s) available:\n{listing}\nBut: {problem}"
     return (f"{len(new)} update(s) available:\n{listing}"
-            + (f"\nBut: {problem}" if problem else "\nSay 'update yourself' to install them."))
+            + (f"\nThis PC has changes of its own ({local}); they'll be saved to a branch on GitHub first." if local else "")
+            + "\nSay 'update yourself' or send /update to install them.")
 
 
 class UpdateProblem(RuntimeError):
@@ -79,17 +147,23 @@ class UpdateProblem(RuntimeError):
 
 
 def pull() -> tuple[list[str], str]:
-    """Install what's new on GitHub without restarting: (the new commits' subjects, a note about packages).
-    Raises UpdateProblem when it can't, leaving everything as it was."""
-    new, problem = _pending()
+    """Install what's new on GitHub without restarting: (the new commits' subjects, a note about packages and any
+    saved local changes). Raises UpdateProblem when it can't, leaving everything as it was."""
+    new, problem, local = _pending()
     if problem:
         raise UpdateProblem(problem, retry=problem.startswith("Couldn't reach"))
     if not new:
         return [], ""
+    branch = _branch()
     before = _git("rev-parse", "HEAD").stdout.strip()
-    result = _git("pull", "--ff-only", "--quiet", timeout=120)
+    parked = _park_local_changes(branch) if local else ""
+    if parked:   # this PC's own changes are safe on their branch: take GitHub's version exactly
+        result = _git("reset", "-q", "--hard", f"origin/{branch}")
+    else:
+        result = _git("pull", "--ff-only", "--quiet", timeout=120)
     if result.returncode != 0:
-        raise UpdateProblem(f"The update failed, nothing changed: {result.stderr.strip()[:300]}", retry=True)
+        raise UpdateProblem(f"The update failed, nothing changed: {result.stderr.strip()[:300]}"
+                            + (f" {parked}" if parked else ""), retry=True)
     changed = _git("diff", "--name-only", before, "HEAD").stdout.split()
     note = ""
     if "requirements.txt" in changed:
@@ -99,21 +173,30 @@ def pull() -> tuple[list[str], str]:
             note = " New packages installed." if pip.returncode == 0 else f" (Installing new packages failed: {pip.stderr[-200:]})"
         except (OSError, subprocess.TimeoutExpired) as e:  # the code is updated either way
             note = f" (Installing new packages failed: {e})"
-    return new, note
+    return new, note + (f" {parked}" if parked else "")
 
 
-def update_jarvis() -> str:
+def install() -> tuple[str, str | None]:
+    """Update without restarting yet: (the reply, the note the restarted Jarvis sends; None when there's nothing to
+    restart for). /update on Telegram and in the dashboard sends the reply first, then restarts."""
     try:
         new, note = pull()
     except UpdateProblem as e:
-        return str(e)
+        return str(e), None
     except Exception as e:
-        return f"Couldn't update: {e}"
+        return f"Couldn't update: {e}", None
     if not new:
-        return "Already up to date; nothing to install."
+        return "Already up to date; nothing to install.", None
     changes = "\n".join(f"• {subject}" for subject in new[:10]) + (f"\n• and {len(new) - 10} more" if len(new) > 10 else "")
-    _restart_after_reply(f"✅ Updated and back online. Installed {len(new)} update(s):\n{changes}{note}")
-    return f"Installed {len(new)} update(s).{note} Restarting now; I'll be back in a few seconds."
+    return (f"Installed {len(new)} update(s):\n{changes}\n{note.strip()}\nRestarting now; I'll be back in a few seconds.".replace("\n\n", "\n"),
+            f"✅ Updated and back online. Installed {len(new)} update(s):\n{changes}{note}")
+
+
+def update_jarvis() -> str:
+    reply, back = install()
+    if back:
+        _restart_after_reply(back)
+    return reply
 
 
 def _restart_after_reply(note: str = "✅ Restarted and back online.") -> None:

@@ -5,17 +5,21 @@
 (() => {
   const VIEWS = [["chat", "Chat"], ["feed", "Now"], ["agents", "Agents"], ["usage", "Usage"], ["system", "System"], ["setup", "Setup"]];
   const OWN = ["feed", "chat"];   // views that draw themselves (the feed here, the chat in chat.js), not from PARTS
-  const PARTS = { agents: ["board", "tasks", "projects", "sessions"], usage: ["usage"], system: ["system", "memory", "changes"],
-                  setup: ["setup"] };
+  const PARTS = { agents: ["board", "tasks", "projects", "sessions"], usage: ["usage"],
+                  system: ["system", "update", "logs", "memory", "changes"], setup: ["setup"] };
   const TITLES = { board: "What everyone's doing", tasks: "Tasks", projects: "Projects", sessions: "Claude Code sessions",
-                   system: "PC", memory: "Memory", changes: "Changes", setup: "Setup" };
+                   system: "PC", update: "Updates", logs: "Logs", memory: "Memory", changes: "Changes", setup: "Setup" };
   const OLD = { tasks: "agents", sessions: "agents", projects: "agents", memory: "system", changes: "system" };  // saved views from before
-  const REFRESH = { board: 5000, tasks: 5000, sessions: 8000, usage: 30000, projects: 30000, system: 3000, memory: 20000, changes: 60000, setup: 10 * 60000 };
+  const REFRESH = { board: 5000, tasks: 5000, sessions: 8000, usage: 30000, projects: 30000, system: 3000, update: 60000, logs: 10000,
+                    memory: 20000, changes: 60000, setup: 10 * 60000 };
   const cache = {};   // part -> { data, at }: a part is refetched only when its own refresh time is up
   const aside = document.querySelector("aside"), nav = document.getElementById("views"), panel = document.getElementById("panel");
   let view = "feed", timer = null, wide = false;
   const opened = new Set();   // <details> left open, kept open across refreshes
   let setupMsg = "";          // the Setup tab's last "saved" / "opened the sign-in" note, kept across repaints
+  let updateMsg = "";         // "Updating…" after the Update button, kept across repaints
+  const pref = (key, fallback) => { try { return localStorage.getItem(key) || fallback; } catch (e) { return fallback; } };
+  let logPick = pref("jarvis-log", "jarvis"), logErrors = pref("jarvis-log-errors", "0") === "1";
 
   const get = tab => fetch(`/insights?tab=${tab}&token=${encodeURIComponent(TOKEN)}`).then(r => r.json());
   const n = x => x >= 1e6 ? (x / 1e6).toFixed(x >= 1e7 ? 0 : 1) + "M" : x >= 1e3 ? (x / 1e3).toFixed(x >= 1e4 ? 0 : 1) + "k" : String(x || 0);
@@ -246,6 +250,37 @@
       return html + `<div class="meta" style="margin-top:8px">${d.processes} processes running · CPU is measured between refreshes</div>`;
     },
 
+    update(d) {   // what's new on GitHub, and a button that installs it (same as /update)
+      let html;
+      if (d.problem && !d.count) html = `<div class="card" style="--c:var(--bad)">⚠️ ${esc(d.problem)}</div>`;
+      else if (!d.count) html = `<div class="card" style="--c:var(--good)">✅ Jarvis is up to date.</div>`;
+      else {
+        html = `<div class="card" style="--c:var(--you)"><div class="top"><b>⬆️ ${d.count} update${d.count === 1 ? "" : "s"} on GitHub</b>` +
+          (d.problem ? "" : `<button data-update style="margin-left:auto">Update now</button>`) + `</div>` +
+          `<ul>${d.new.map(c => `<li>${esc(c)}</li>`).join("")}${d.count > d.new.length ? `<li class="meta">…and ${d.count - d.new.length} more</li>` : ""}</ul>` +
+          (d.problem ? `<div class="meta">Can't install yet: ${esc(d.problem)}</div>`
+            : d.local ? `<div class="meta">This PC has changes of its own (${esc(d.local)}); they're saved to a branch on GitHub first, so nothing is lost.</div>` : "") +
+          `<div class="meta">Installs, then restarts Jarvis (a few seconds).</div></div>`;
+      }
+      return html + (updateMsg ? `<div class="meta">${esc(updateMsg)}</div>` : "") +
+        `<div class="meta">Checked ${d.checked ? new Date(d.checked * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "—"} · also /update on Telegram</div>`;
+    },
+
+    logs(d) {   // the end of each log, newest first, problems in colour; secrets are blanked out on the PC
+      const logs = d.logs || [], pick = logs.find(l => l.name === logPick) || logs[0];
+      if (!pick) return none("No logs.");
+      const ago = t => { if (!t) return "never"; const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? "just now" : m < 90 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+      let html = `<div class="logtabs">${logs.map(l => `<button data-log="${esc(l.name)}" class="${l.name === pick.name ? "on" : ""}">${esc(l.label)}` +
+        (l.errors ? ` <span class="logbad">${l.errors}</span>` : "") + `</button>`).join("")}` +
+        `<label class="meta"><input type="checkbox" data-log-errors${logErrors ? " checked" : ""}> problems only</label></div>`;
+      if (!pick.exists) return html + none(`No ${pick.label.toLowerCase()} log yet (${pick.file}).`);
+      const rows = pick.lines.filter(r => !logErrors || r.level === "error").slice().reverse();
+      html += `<div class="meta">${esc(pick.file)} · updated ${esc(ago(pick.updated))} · newest first</div>`;
+      html += rows.length ? `<pre class="logbox">${rows.map(r => `<span class="${r.level ? "log-" + r.level : ""}">${esc(r.text)}</span>`).join("\n")}</pre>`
+        : none(logErrors ? "No problem lines near the end. 👍" : "Empty.");
+      return html;
+    },
+
     memory(d) {
       let html = h3("Things Jarvis remembers", `${d.facts.length}`);
       html += d.facts.length ? `<div class="card"><ul>${d.facts.map(f => `<li>${esc(f.fact)} <span class="meta">· ${esc(f.added || "")}</span></li>`).join("")}</ul></div>`
@@ -367,6 +402,18 @@
       if (env && !r.error) { delete cache.setup; load(); }
       return;
     }
+    const log = ev.target.closest("[data-log]");
+    if (log) {
+      logPick = log.dataset.log;
+      try { localStorage.setItem("jarvis-log", logPick); } catch (e) {}
+      return load();
+    }
+    if (ev.target.closest("[data-update]")) {
+      updateMsg = "Updating… Jarvis restarts when it's done, and this page reconnects.";
+      api("/command", { text: "/update" });
+      delete cache.update;
+      return load();
+    }
     if (ev.target.closest("[data-grow]")) {
       wide = !wide;
       try { localStorage.setItem("jarvis-panel-wide", wide ? "1" : "0"); } catch (e) {}
@@ -374,6 +421,12 @@
     }
     const card = ev.target.closest("[data-agent]");
     if (card && agents[card.dataset.agent]) openDrawer(card.dataset.agent);
+  });
+  panel.addEventListener("change", ev => {
+    if (!ev.target.matches("[data-log-errors]")) return;
+    logErrors = ev.target.checked;
+    try { localStorage.setItem("jarvis-log-errors", logErrors ? "1" : "0"); } catch (e) {}
+    load();
   });
   panel.addEventListener("toggle", ev => {
     const key = ev.target.dataset && ev.target.dataset.key;

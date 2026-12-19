@@ -3,6 +3,11 @@
   "done": [
     {
       "date": "2026-12-19",
+      "title": "/update, and logs without the PC",
+      "detail": "Send /update on Telegram or in the dashboard (or press Update now in the System tab) to install the newest Jarvis and restart. If the PC's copy has changes of its own, they're saved to a pc-work branch on GitHub first instead of blocking the update. The System tab now shows the end of Jarvis's, the team's, the launcher's and the crash log with problems in red, and /logs sends them to your phone, with passwords and tokens blanked out."
+    },
+    {
+      "date": "2026-12-19",
       "title": "Every change is tested on Windows first",
       "detail": "Each pull request now runs Jarvis's selftest on a Windows machine on GitHub before it can be merged, so a change can't quietly break Jarvis on your PC. The result shows as a check on the pull request."
     },
