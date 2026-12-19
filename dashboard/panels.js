@@ -177,6 +177,26 @@
         return h3("Caveman test", r.done ? "finished" : `running until ${esc(until)}`) +
           row(r.all, "Everything") + row(r.jarvis, "Your chats with Jarvis") + row(r.agents, "Agents and tasks");
       };
+      const compare = c => {   // this week against the one before, in API-price dollars (how fast the limits go, not a bill)
+        const money = v => "$" + (v >= 100 ? Math.round(v) : v.toFixed(2)), pct = v => v === null || v === undefined ? "" : `${v > 0 ? "+" : ""}${v}%`;
+        const tone = v => v === null || v === undefined ? "" : v <= -5 ? "var(--good)" : v >= 5 ? "var(--bad)" : "";
+        const mix = side => side.tokens ? Object.entries(side.models).sort((a, b) => b[1] - a[1])
+          .map(([fam, t]) => `${fam[0].toUpperCase() + fam.slice(1)} ${Math.round(t / side.tokens * 100)}%`).join(" · ") : "—";
+        const day = s => new Date(s + "T12:00").toLocaleDateString([], { month: "short", day: "numeric" });
+        let out = h3("This week vs last week", `${day(c.recent.from)}–${day(c.recent.to)} vs ${day(c.before.from)}–${day(c.before.to)}`);
+        if (!c.recent.turns && !c.before.turns) return out + none("No usage recorded yet; it's counted from now on.");
+        out += `<div class="kpis">${kpi(money(c.recent.cost), "this week", tone(c.change))}${kpi(money(c.before.cost), "the week before")}` +
+          `${kpi(pct(c.change) || "—", "change", tone(c.change))}${kpi(n(c.recent.tokens), "tokens this week")}</div>`;
+        out += `<div class="meta">Models this week: ${esc(mix(c.recent))} · before: ${esc(mix(c.before))}</div>`;
+        out += c.rows.slice(0, 10).map(r => {
+          const j = r.jobs || {};
+          return `<div class="card"${tone(r.change) ? ` style="--c:${tone(r.change)}"` : ""}><div class="top"><b>${esc(r.who)}</b>` +
+            `<span class="meta" style="margin-left:auto">${money(r.recent.cost)} vs ${money(r.before.cost)} ${esc(pct(r.change))}</span></div>` +
+            `<div class="meta">${esc(mix(r.recent))}${j.jobs ? ` · ${j.quick} of ${j.jobs} jobs on the quick model, ${j.handed_over} handed over` : ""}</div></div>`;
+        }).join("");
+        if (!c.complete) out += `<div class="meta">History starts ${c.history_from ? esc(day(c.history_from)) : "today"}, so the earlier week is incomplete.</div>`;
+        return out + `<div class="meta">In API-price dollars: you're on the subscription, so this shows how fast the plan's limits go, not a bill. Ask Jarvis "how's my usage compared to last week?" for the same on your phone.</div>`;
+      };
       let html = h3("Your Claude plan");
       const windows = (d.plan && d.plan.windows) || [];
       if (windows.length) html += windows.map(w => `<div class="card" style="--c:${pctColor(w.percent)}"><div class="top"><b>${esc(w.name)}</b>
@@ -196,6 +216,7 @@
           <i style="height:${d.by_day.you[i] / max * 100}%;background:var(--accent);opacity:.4"></i><i style="height:${d.by_day.jarvis[i] / max * 100}%;background:var(--accent)"></i>
           <em>${esc(day)}</em></div>`).join("")}</div>
         <div class="key"><span style="--c:var(--accent)">Jarvis &amp; agents</span><span class="faint" style="--c:var(--accent)">Your Claude Code</span></div>`;
+      if (d.compare) html += compare(d.compare);
       if (d.caveman) html += caveman(d.caveman);
       if (d.skipped) html += `<div class="meta">${d.skipped} scheduled agent job${d.skipped === 1 ? "" : "s"} skipped this week because a free check found nothing new (no Claude used).</div>`;
       html += h3("Who used it", "this week");

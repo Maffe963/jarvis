@@ -173,6 +173,12 @@ def job_done(agent) -> None:
             _save_state(state)
 
 
+def job_redo(agent) -> None:
+    """An agent's job is being redone (the quick model handed it over): the emails it was shown aren't handled yet,
+    so the redo sees them again."""
+    _pending_seen.pop(agent.name, None)
+
+
 def _tool(name: str, description: str, props: dict | None = None, required: list | None = None) -> dict:
     return {"name": name, "description": description,
             "input_schema": {"type": "object", "properties": props or {}, "required": required or []}}

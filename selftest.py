@@ -737,6 +737,89 @@ def tradelog_import() -> None:
           and nt.align_tags(f2, t2, notion_tags)[:2] == (f2, t2) and tag_fields[0]["options"][0] == "Full target")
 
 
+def usage_and_hand_over() -> None:
+    import brain
+    from team import agentfiles, agents, events, ledger, messages, standing
+    from tools import usage
+
+    # usage: day-by-day totals kept for months, this week against the one before
+    real = usage.LOG_FILE, usage.DAILY_FILE, ledger.LEDGER_FILE
+    usage.LOG_FILE, usage.DAILY_FILE = os.path.join(TMP, "usage.jsonl"), os.path.join(TMP, "usage_daily.json")
+    ledger.LEDGER_FILE = os.path.join(TMP, "ledger.jsonl")
+    try:
+        now = time.time()
+        with open(usage.LOG_FILE, "w", encoding="utf-8") as f:   # what usage.jsonl already had before this update
+            for days_ago, who, model, n in ((9, "Saul", "sonnet", 1_000_000), (2, "Saul", "claude-haiku-5-5", 1_000_000),
+                                            (2, "Jarvis", "sonnet", 100_000)):
+                f.write(json.dumps({"t": now - days_ago * 86400, "who": who, "model": model, "calls": 1,
+                                    "in": n, "cached": 0, "out": 0}) + "\n")
+        usage.record("Saul", {"m1": {"input_tokens": 500_000}}, model="claude-haiku-5-5")
+        today = datetime.now().strftime("%Y-%m-%d")
+        saul_today = usage.daily().get(today, {}).get("Saul|haiku", {})
+        check("usage is kept day by day, built once from what was already logged (not counted twice)",
+              saul_today.get("turns") == 1 and saul_today.get("in") == 500_000 and len(usage.daily()) == 3)
+        ledger.add("started", agent="Saul", depth="quick")
+        ledger.add("handed_over", agent="Saul", reason="a reply to write")
+        c = usage.compare(7)
+        saul = next(r for r in c["rows"] if r["who"] == "Saul")
+        check("this week vs the week before, in API-price dollars",
+              abs(saul["before"]["cost"] - 3.0) < 0.01 and abs(saul["recent"]["cost"] - 1.5) < 0.01
+              and saul["change"] == -50 and saul["jobs"] == {"jobs": 1, "quick": 1, "handed_over": 1}
+              and c["recent"]["models"].get("haiku") == 1_500_000)
+        text = usage.comparison_text(7)
+        check("...and in words for the phone", "Saul: $1.50 vs $3.00 (-50%)" in text and "1 handed over" in text)
+    finally:
+        usage.LOG_FILE, usage.DAILY_FILE, ledger.LEDGER_FILE = real
+
+    # a routine job on the quick model hands itself over and is redone on the standard one
+    folder = os.path.join(TMP, "handover")
+    os.makedirs(os.path.join(folder, "notebooks"))
+    saved = (messages.FOLDER, standing.AGENTS_DIR, standing.NOTEBOOKS, standing.STATE_FILE, agents.STATE_FILE,
+             ledger.LEDGER_FILE, brain.ClaudeCodeSession, events.emit)
+    messages.FOLDER, standing.AGENTS_DIR = folder, os.path.join(folder, "agents")
+    standing.NOTEBOOKS, standing.STATE_FILE = os.path.join(folder, "notebooks"), os.path.join(folder, "state.json")
+    agents.STATE_FILE, ledger.LEDGER_FILE = os.path.join(folder, "agents.json"), os.path.join(folder, "ledger.jsonl")
+    agentfiles.write({"_about": "x", "Mailer": {"role": "Mail", "instructions": "Sort mail.", "schedule": [
+        {"days": "daily", "time": "09:00", "task": "Sort the new mail.", "depth": "quick"}]}}, standing.AGENTS_DIR)
+    models = []
+
+    class Fake:
+        def __init__(self, prompt, allowed, cancelled, log, tools, label="", model=None, turn_limit=0, effort=None):
+            self.tools = tools
+            models.append((model, "hand_over" in tools))
+
+        def ask(self, history, confirm):
+            if "hand_over" in self.tools:
+                self.tools["hand_over"][1]({"reason": "a reply to write"})
+                return "Handed over."
+            return "Drafted the reply."
+
+        def dispose(self):
+            pass
+
+    brain.ClaudeCodeSession, events.emit = Fake, lambda kind, **d: {}
+    mailer = agents.Agent("Mailer", "Mail", "Sort mail.", {"kind": "standing"})
+    agents._agents[mailer.id] = mailer
+    try:
+        standing._pending_seen["Mailer"] = ["email-1"]   # shown to the quick pass
+        job = "(Scheduled job, Friday 09:00 AM) Sort the new mail."
+        reply = agents._standing_turn(mailer, job)
+        quick = brain.tier("quick")[0]
+        check("a routine job the quick model hands over is redone on the standard model",
+              reply == "Drafted the reply." and models == [(quick, True), (None, False)]
+              and [h["role"] for h in mailer.history] == ["user", "assistant"] and mailer.history[0]["content"] == job
+              and any(e.get("kind") == "handed_over" for e in ledger.since(60)))
+        check("...and the emails the quick pass saw aren't counted as handled",
+              "email-1" not in standing._state().get("seen_emails", {}).get("Mailer", []))
+        models.clear()
+        agents._standing_turn(mailer, "Message from the user: draft a reply to Sam")
+        check("your own messages get the standard model, with no hand-over", models == [(None, False)])
+    finally:
+        (messages.FOLDER, standing.AGENTS_DIR, standing.NOTEBOOKS, standing.STATE_FILE, agents.STATE_FILE,
+         ledger.LEDGER_FILE, brain.ClaudeCodeSession, events.emit) = saved
+        agents._agents.pop(mailer.id, None)
+
+
 if __name__ == "__main__":
     os.environ.pop("JARVIS_QUIET_HOURS", None)
     for name, run in [("Imports", imports), ("Speaker", speaker), ("Keepalive", keepalive),
@@ -745,7 +828,8 @@ if __name__ == "__main__":
                       ("Spending ledger", spending_ledger), ("Claude Code crash", claude_code_crash),
                       ("Documents, prices, downloads", documents_prices_downloads),
                       ("Travel and safety", travel_and_safety), ("Flight scan", flight_scan),
-                      ("Dashboard screenshots", dashboard_screenshots), ("TradeLog import", tradelog_import)]:
+                      ("Dashboard screenshots", dashboard_screenshots), ("TradeLog import", tradelog_import),
+                      ("Usage and the quick model", usage_and_hand_over)]:
         section(name, run)
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n{'All checks passed.' if not failures else f'{len(failures)} failed: ' + '; '.join(failures)}", flush=True)
