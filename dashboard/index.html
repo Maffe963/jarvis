@@ -1827,6 +1827,6 @@ document.getElementById("send").onclick = sendCommand;
 cmd.addEventListener("keydown", e => { if (e.key === "Enter") sendCommand(); });
 window.addEventListener("resize", render);
 </script>
-<script>for (const f of ["panels", "chat"]) { const s = document.createElement("script"); s.src = `/${f}.js?token=${encodeURIComponent(TOKEN)}`; document.body.appendChild(s); }</script>
+<script>for (const f of ["panels", "chat", "brain"]) { const s = document.createElement("script"); s.src = `/${f}.js?token=${encodeURIComponent(TOKEN)}`; document.body.appendChild(s); }</script>
 </body>
 </html>

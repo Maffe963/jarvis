@@ -40,11 +40,11 @@
       case "message": {
         const from = String(e.sender || ""), to = String(e.to || "");
         if (known(from) && USER_IDS.includes(to)) {
-          add(from, { from: "agent", text: e.text, time, ask: to === "user" });
+          add(from, { from: "agent", text: e.text, time, ask: to === "user", msg: e.msg });
           // what's for you (an answer, a specialist's report, a question) also lands in Jarvis's chat, so it's all in
           // one place; a task agent's step-by-step updates stay in its own chat
           if (to === "user" || e.kind !== "update" || e.asked || agents[from]?.info.kind === "standing" || !agents[from])
-            add("jarvis", { from: "agent", agent: from, text: e.text, time, ask: to === "user" });
+            add("jarvis", { from: "agent", agent: from, text: e.text, time, ask: to === "user", msg: e.msg });
         }
         else if (USER_IDS.includes(from) && known(to)) add(to, { from: "you", text: e.text, time, via: e.via });
         else if (agents[from] && agents[to]) add(from, { from: "note", text: `→ ${agents[to].info.name}: ${e.text}`, time });
@@ -52,8 +52,8 @@
       }
       case "result":
         if (known(e.agent)) {
-          add(e.agent, { from: "agent", text: e.text, time, result: true });
-          add("jarvis", { from: "agent", agent: e.agent, text: e.text, time, result: true });
+          add(e.agent, { from: "agent", text: e.text, time, result: true, msg: e.msg });
+          add("jarvis", { from: "agent", agent: e.agent, text: e.text, time, result: true, msg: e.msg });
         }
         break;
       case "status":
@@ -118,7 +118,8 @@
     const via = i.via ? ` · ${esc(VIA[i.via] || i.via)}` : "";
     const who = i.agent && current !== i.agent   // an agent's message shown in Jarvis's chat: whose it is, a tap opens its chat
       ? `<a href="#" class="c-who" data-open="${esc(i.agent)}">🤖 ${esc(agents[i.agent]?.info.name || names[i.agent] || "Agent")}${i.result ? " finished" : i.ask ? " asks" : ""}</a> · ` : "";
-    return `<div class="c-msg ${mine ? "c-mine" : ""}${i.ask ? " c-ask" : ""}${i.result ? " c-result" : ""}${who ? " c-agent" : ""}">` +
+    const rate = i.msg && !mine && !i.ask ? ` data-msg="${esc(String(i.msg))}" data-agent="${esc(i.agent || current)}"` : "";   // 👍/👎 (brain.js)
+    return `<div class="c-msg ${mine ? "c-mine" : ""}${i.ask ? " c-ask" : ""}${i.result ? " c-result" : ""}${who ? " c-agent" : ""}"${rate}>` +
            `<div class="c-meta">${who}${!who && i.ask ? "❓ " : !who && i.result ? "✅ " : ""}${t}${via}</div><div class="c-text">${feedHtml(i.text)}</div>${extra}</div>`;
   }
   function drawList() {

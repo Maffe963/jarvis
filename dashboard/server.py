@@ -25,7 +25,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from dashboard import insights
-from team import approvals, client, events
+from team import approvals, client, events, lessons
 from tools import made
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -103,7 +103,8 @@ _busy = threading.Lock()
 
 SETTINGS_FILE = os.path.join(os.path.dirname(HERE), "memory", "dashboard.json")
 STATIC = {"/scene3d.js": "text/javascript; charset=utf-8", "/panels.js": "text/javascript; charset=utf-8",
-          "/chat.js": "text/javascript; charset=utf-8"}  # other files the page loads (fixed list, nothing else)
+          "/chat.js": "text/javascript; charset=utf-8",
+          "/brain.js": "text/javascript; charset=utf-8"}  # other files the page loads (fixed list, nothing else)
 THEMES = {"command": "Command Center", "village": "Village", "hud": "Stark HUD", "synthwave": "Synthwave",
           "galaxy": "Deep Space", "matrix": "Mainframe", "abyss": "The Abyss", "forge": "Dragon Forge", "aurora": "Aurora",
           "zen": "Zen Garden", "clockwork": "Clockwork Workshop", "mars": "Mars Colony"}
@@ -420,6 +421,19 @@ SLASH_HELP = ("Commands (same as on Telegram):\n/stop - stop what I'm doing\n/sc
               "else you type, I do as if you'd said it.")
 
 
+def _lesson_owner(who: str) -> str:
+    """Whose lessons the dashboard means (they're kept by name): Jarvis, everyone, or an agent's name from its id."""
+    who = (who or "").strip()
+    if who.lower() in ("", "jarvis"):
+        return "Jarvis"
+    if lessons.is_everyone(who):
+        return lessons.EVERYONE
+    try:
+        return _agent_name(who) or who
+    except Exception:  # the team service is down: an id is still a usable key
+        return who
+
+
 def _slash(text: str) -> str | None:
     """A /command typed in the dashboard, the same ones Telegram has. Returns the reply (None: nothing to say)."""
     command, _, arg = text.partition(" ")
@@ -722,6 +736,9 @@ class Handler(BaseHTTPRequestHandler):
             problems = [{"key": k, "what": v.get("what", ""), "fix": v.get("fix", "")}
                         for k, v in health._state().items() if isinstance(v, dict)]
             self._json({"problems": problems})
+        elif path == "/lessons":  # what an agent (or Jarvis) has learned, for its chat (brain.js)
+            who = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("agent", [""])[0]
+            self._json(lessons.dashboard_view(_lesson_owner(who)))
         elif path == "/insights":
             tab = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("tab", [""])[0]
             try:
@@ -901,6 +918,14 @@ class Handler(BaseHTTPRequestHandler):
             self._json(_setup_action(body))
         elif path == "/approve":
             self._json({"ok": client.answer_approval(body.get("approval", ""), bool(body.get("yes")))})
+        elif path == "/feedback":  # 👍/👎 on an agent's answer; a 👎 reason goes to the agent as a correction
+            result = lessons.feedback(body.get("msg"), str(body.get("vote", "")))
+            reason = str(body.get("text", "")).strip()[:1000]
+            if result.get("ok") and reason and result.get("agent"):
+                result["sent"] = client.message_agent(result["agent"], f"👎 {reason}", "dashboard")
+            self._json(result)
+        elif path == "/lessons":
+            self._json(lessons.dashboard_change({**body, "agent": _lesson_owner(str(body.get("agent", "")))}))
         elif path == "/made/open":  # on this PC: open a made file in its own app, or show it in its folder
             found = made.find(str(body.get("id", "")))
             if not found:
