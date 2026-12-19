@@ -292,7 +292,7 @@ def memory() -> None:
     try:
         files.allowed_folders = lambda: []  # not your real grants: they may well cover the temp folder
         check("a vault outside the folders Jarvis may read isn't searched", "Curry" not in search.recall("thai basil"))
-        files.allowed_folders = lambda: [TMP]
+        files.allowed_folders = lambda: [os.path.realpath(TMP)]   # like the real list: Windows' short names expanded
         check("your own vault notes are found once the folder is allowed", "Curry" in search.recall("thai basil"))
     finally:
         files.allowed_folders = real
@@ -406,7 +406,12 @@ def claude_code_crash() -> None:
 
     # A stand-in for Claude Code that prints its error as plain text (not JSON) and exits, like a real failure
     fake = "import sys; sys.stdin.readline(); print('API Error: 529 overloaded_error', flush=True); sys.exit(3)"
-    session = brain.ClaudeCodeSession("test", set(), threading.Event(), label="selftest")
+    real_which = shutil.which   # the session looks for Claude Code first; this test doesn't need it installed
+    shutil.which = lambda name, *a, **k: sys.executable if name == "claude" else real_which(name, *a, **k)
+    try:
+        session = brain.ClaudeCodeSession("test", set(), threading.Event(), label="selftest")
+    finally:
+        shutil.which = real_which
     session._cmd = [sys.executable, "-c", fake, "--system-prompt", "test"]
     printed = []
     brain.print = lambda *a, **k: printed.append(" ".join(map(str, a)))  # type: ignore[attr-defined]
