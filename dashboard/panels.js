@@ -3,14 +3,14 @@
 // esc() and openDrawer(). Four tabs; each shows one or more parts, and each part is fetched from /insights when
 // shown and refreshed at its own pace while it stays open.
 (() => {
-  const VIEWS = [["chat", "Chat"], ["feed", "Now"], ["agents", "Agents"], ["usage", "Usage"], ["system", "System"], ["setup", "Setup"]];
+  const VIEWS = [["today", "Today"], ["chat", "Chat"], ["feed", "Now"], ["agents", "Agents"], ["usage", "Usage"], ["system", "System"], ["setup", "Setup"]];
   const OWN = ["feed", "chat"];   // views that draw themselves (the feed here, the chat in chat.js), not from PARTS
-  const PARTS = { agents: ["board", "tasks", "projects", "sessions"], usage: ["usage"], system: ["system", "memory", "changes"],
+  const PARTS = { today: ["today"], agents: ["board", "tasks", "projects", "sessions"], usage: ["usage"], system: ["system", "memory", "changes"],
                   setup: ["setup"] };
-  const TITLES = { board: "What everyone's doing", tasks: "Tasks", projects: "Projects", sessions: "Claude Code sessions",
+  const TITLES = { today: "Today", board: "What everyone's doing", tasks: "Tasks", projects: "Projects", sessions: "Claude Code sessions",
                    system: "PC", memory: "Memory", changes: "Changes", setup: "Setup" };
   const OLD = { tasks: "agents", sessions: "agents", projects: "agents", memory: "system", changes: "system" };  // saved views from before
-  const REFRESH = { board: 5000, tasks: 5000, sessions: 8000, usage: 30000, projects: 30000, system: 3000, memory: 20000, changes: 60000, setup: 10 * 60000 };
+  const REFRESH = { today: 30000, board: 5000, tasks: 5000, sessions: 8000, usage: 30000, projects: 30000, system: 3000, memory: 20000, changes: 60000, setup: 10 * 60000 };
   const cache = {};   // part -> { data, at }: a part is refetched only when its own refresh time is up
   const aside = document.querySelector("aside"), nav = document.getElementById("views"), panel = document.getElementById("panel");
   let view = "feed", timer = null, wide = false;
@@ -45,7 +45,50 @@
   const elapsed = secs => { const m = Math.floor((Date.now() / 1000 - secs) / 60); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`; };
 
   // ---------- views ----------
+  // A Today tile: its data, or the short hint / problem / "loading" the server sent instead.
+  function tile(icon, title, d, body, cls = "") {
+    const why = !d ? "Loading…" : d.loading ? "Loading…" : d.error ? `Couldn't load this: ${d.error}` : d.hint || "";
+    return `<div class="card t-card ${cls}"><div class="t-title">${icon} ${esc(title)}</div>${why ? `<div class="meta t-hint">${esc(why)}</div>` : ""}` +
+           `${why ? "" : body}</div>`;
+  }
+  const rows = items => items.map(r => `<div class="t-row${r.past ? " past" : ""}${r.now ? " now" : ""}"><span class="t-when">${esc(r.when)}</span>` +
+    `<span class="t-what">${esc(r.title ?? r.message)}${r.where ? ` <span class="meta">· ${esc(r.where)}</span>` : ""}</span></div>`).join("");
+  const money = v => `${v < 0 ? "-" : v > 0 ? "+" : ""}$${Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const RENDER = {
+    today(d) {   // the home screen: what today holds, at a glance, every part on its own
+      const w = d.weather || {}, cal = d.calendar || {}, rem = d.reminders || {}, tr = d.trading || {}, meal = d.meals || {};
+      const ag = d.agents || {}, hp = d.health || {};
+      let html = `<div class="t-head"><div><div class="t-hello">${esc(d.greeting || "Hello")}${d.name ? ", " + esc(d.name) : ""}</div>` +
+        `<div class="t-date">${esc(d.date || "")}</div></div></div>`;
+      const tiles = [];
+      tiles.push(tile("🌤️", "Weather", d.weather, w.now === undefined ? "" :
+        `<div class="t-big">${esc(w.icon || "")} ${esc(w.now)}°${esc(w.unit || "")} <span class="t-sub">${esc(w.sky || "")}</span></div>` +
+        `<div class="meta">Feels ${esc(w.feels)}° · high ${esc(w.high)}° · low ${esc(w.low)}°${w.rain != null ? ` · ${esc(w.rain)}% rain` : ""}</div>` +
+        `<div class="meta">${esc(w.place || "")}</div>`));
+      tiles.push(tile("📅", "Calendar", d.calendar, cal.events ? (cal.events.length ? rows(cal.events) : `<div class="meta">Nothing on your calendar today.</div>`) : ""));
+      tiles.push(tile("⏰", "Reminders", d.reminders, rem.items ? (rem.items.length ? rows(rem.items) : `<div class="meta">No reminders today.</div>`) : ""));
+      const tone = tr.net > 0 ? "good" : tr.net < 0 ? "bad" : "";
+      tiles.push(tile("📈", "Trading today", d.trading, tr.trades === undefined ? "" : !tr.trades ? `<div class="meta">No trades today.</div>` :
+        `<div class="t-big ${tone}">${money(tr.net)}</div>` +
+        `<div class="meta">${tr.trades} trade${tr.trades === 1 ? "" : "s"}${tr.win_rate != null ? ` · ${tr.win_rate}% win rate (${tr.wins}W/${tr.losses}L)` : ""}` +
+        `${tr.best != null && tr.trades > 1 ? ` · best ${money(tr.best)} · worst ${money(tr.worst)}` : ""}</div>` +
+        (tr.curve && tr.curve.length > 2 ? `<div class="chart-box t-spark">${chartSvg({ kind: "line", values: tr.curve, labels: [] }, true)}</div>` : "")));
+      const busy = (ag.working || []).map(a => `<div class="t-row click" data-chat="${esc(a.id)}"><span class="t-when">⚙️ ${esc(a.name)}</span>` +
+        `<span class="t-what">${esc(a.doing || "working")}</span></div>`).join("");
+      const needs = (ag.needs || []).map(a => `<button class="t-chip" data-chat="${esc(a.id)}">❓ ${esc(a.name)} needs you</button>`).join("");
+      const asks = (ag.approvals || []).map(p => `<div class="t-row click" data-chat="${esc(p.agent || "jarvis")}"><span class="t-when">🔐 ${esc(p.who)}</span>` +
+        `<span class="t-what">${esc(p.question)}</span></div>`).join("");
+      tiles.push(tile("🤖", "Your team", d.agents, ag.working ? (needs ? `<div class="t-chips">${needs}</div>` : "") + asks + busy +
+        (!busy && !needs && !asks ? `<div class="meta">Nobody's working right now, and nothing's waiting on you.</div>` : "") : ""));
+      const probs = (hp.problems || []).map(p => `<div class="t-row"><span class="t-what">⚠️ ${esc(p.what)}${p.fix ? `<div class="meta">To fix it: ${esc(p.fix)}</div>` : ""}</span></div>`).join("");
+      const gauge = (label, p) => p == null ? "" : `<div class="t-gauge"><span>${label}</span>${bar(p)}<b>${Math.round(p)}%</b></div>`;
+      tiles.push(tile("🩺", "PC health", d.health, hp.problems ? (probs || `<div class="meta">✅ Everything's working.</div>`) +
+        gauge("CPU", hp.cpu) + gauge("Memory", hp.memory) + gauge("Disk", hp.disk) : ""));
+      tiles.push(tile("🍳", "Meals", d.meals, meal.text ? `<div class="meta">${esc(meal.agent)} · ${esc(meal.when)}</div>` +
+        `<div class="t-meal">${feedHtml(meal.text, { agent: meal.agent_id })}</div>` +
+        (meal.agent_id ? `<a href="#" class="t-link" data-chat="${esc(meal.agent_id)}">Open ${esc(meal.agent)}'s chat →</a>` : "") : "", "t-wide"));
+      return html + `<div class="today-grid">${tiles.join("")}</div>`;
+    },
     setup(d) {   // every connection, green or red with its fix; settings filled in from here, never shown back
       const mark = ok => ok === true ? "✅" : ok === false ? "⚠️" : "➖";
       let html = h3("Connections", "checked just now");
@@ -372,6 +415,8 @@
       try { localStorage.setItem("jarvis-panel-wide", wide ? "1" : "0"); } catch (e) {}
       return show(view);
     }
+    const chat = ev.target.closest("[data-chat]");
+    if (chat) { ev.preventDefault(); window.jarvisOpenChat?.(chat.dataset.chat); return; }
     const card = ev.target.closest("[data-agent]");
     if (card && agents[card.dataset.agent]) openDrawer(card.dataset.agent);
   });
@@ -380,7 +425,7 @@
     if (key) ev.target.open ? opened.add(key) : opened.delete(key);
   }, true);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
-  document.addEventListener("keydown", ev => {   // shift + 1-4 picks a view
+  document.addEventListener("keydown", ev => {   // shift + 1-7 picks a view
     if (ev.target.tagName === "INPUT" || !ev.shiftKey) return;
     const i = "!@#$%^".indexOf(ev.key);
     if (i >= 0 && VIEWS[i]) { ev.preventDefault(); show(VIEWS[i][0]); }
@@ -406,11 +451,11 @@
   }
 
   try {
-    wide = localStorage.getItem("jarvis-panel-wide") === "1"; view = localStorage.getItem("jarvis-view") || "chat";
-    if (!localStorage.getItem("jarvis-chat-intro")) { view = "chat"; localStorage.setItem("jarvis-chat-intro", "1"); }  // the chat is new: show it once
+    wide = localStorage.getItem("jarvis-panel-wide") === "1"; view = localStorage.getItem("jarvis-view") || "today";
+    if (!localStorage.getItem("jarvis-today-intro")) { view = "today"; localStorage.setItem("jarvis-today-intro", "1"); }  // Today is new: show it once
   } catch (e) {}
   view = OLD[view] || view;   // a tab saved before the tabs were merged
-  if (!VIEWS.some(([k]) => k === view)) view = "chat";
+  if (!VIEWS.some(([k]) => k === view)) view = "today";
   window.jarvisShowView = show;
   show(view);
   updateChip();

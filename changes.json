@@ -2,6 +2,16 @@
   "_about": "What's changed in Jarvis and what's planned, shown in the dashboard's Changes tab and the 9am morning report. Update it with every change: add to 'done' (newest first) and move or add items in 'planned'.",
   "done": [
     {
+      "date": "2026-12-19",
+      "title": "A Today screen, cards and charts on the dashboard",
+      "detail": "The dashboard opens on Today: weather, calendar, reminders, today's P&L with a small equity curve, the Chef's menu, who's working or waiting on you, and the PC's health. In the chat, flights, stays, recipes and jobs are cards with their price, a button for their page, and buttons like Watch price, Save, Add to groceries, Track and Cover letter that ask the agent for it. Frank's recaps show the P&L in green or red, and Frank and Linus can show charts (your equity curve, spending by category). On a phone the map starts flat and the 3D scene saves battery, and the chat no longer gets wider than the screen when there are lots of agents."
+    },
+    {
+      "date": "2026-12-19",
+      "title": "Every change is tested on Windows first",
+      "detail": "Each pull request now runs Jarvis's selftest on a Windows machine on GitHub before it can be merged, so a change can't quietly break Jarvis on your PC. The result shows as a check on the pull request."
+    },
+    {
       "date": "2026-12-15",
       "title": "Notion trades and tags into TradeLog",
       "detail": "A one-off script (tools/notion_tradelog.py) first makes TradeLog's journal tags the same as your Notion Trading Journal's (same spelling and order, the Notion columns it was missing added, tags already on trades renamed to match), then copies your Notion entries from Nov 30 to Dec 11 onto the matching TradeLog trades: tags, narratives, RR, stop, rules, feelings and notes. It fills only empty fields and lists anything that doesn't match. No-trade days become day notes. Dry run by default, with a backup and --undo. Frank's TradeLog summary no longer breaks on TradeLog's day notes."

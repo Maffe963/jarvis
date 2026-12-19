@@ -33,7 +33,7 @@ import urllib.request
 from datetime import date, datetime, timedelta
 from email.header import decode_header, make_header
 
-from team import agentfiles, approvals, flights, messages, spending, video
+from team import agentfiles, approvals, events, flights, messages, spending, video
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AGENTS_DIR = agentfiles.FOLDER  # agents/<name>.json, one per agent
@@ -483,6 +483,61 @@ def _breakdown(ts: list, key, label: str, top: int = 12) -> str:
     return f"By {label}:\n" + "\n".join(f"  {k}: {_stats(v)}" for k, v in ranked)
 
 
+# ---------- charts on the dashboard ----------
+
+MAX_CHART_POINTS = 120   # a longer series is thinned evenly (always keeping the last point)
+
+
+def thin(labels: list, values: list, most: int = MAX_CHART_POINTS) -> tuple[list, list]:
+    if len(values) <= most:
+        return list(labels), list(values)
+    step = -(-len(values) // most)
+    keep = list(range(0, len(values), step))
+    if keep[-1] != len(values) - 1:
+        keep.append(len(values) - 1)
+    return [labels[i] for i in keep], [values[i] for i in keep]
+
+
+def equity_series(trades: list, since: str, until: str) -> tuple[list[str], list[float]]:
+    """(labels, running P&L) for an equity curve, starting at 0: a point per trade for one day (labelled with its
+    entry time), a point per day for a longer period. `trades` are TradeLog's counted trades, oldest first."""
+    if not trades:
+        return [], []
+    labels, values, total = ["start"], [0.0], 0.0
+    if since == until:
+        for n, t in enumerate(trades, 1):
+            total += float(t.get("pnl") or 0)
+            m = _minutes(t)
+            labels.append(f"{m // 60}:{m % 60:02d}" if m is not None else f"#{n}")
+            values.append(round(total, 2))
+    else:
+        by_day: dict[str, float] = {}
+        for t in trades:
+            by_day[t["dateISO"]] = by_day.get(t["dateISO"], 0.0) + float(t.get("pnl") or 0)
+        for day in sorted(by_day):
+            total += by_day[day]
+            d = date.fromisoformat(day)
+            labels.append(f"{d:%b} {d.day}")
+            values.append(round(total, 2))
+    return thin(labels, values)
+
+
+def signed(amount: float) -> str:
+    return f"{'+' if amount > 0 else '-' if amount < 0 else ''}${abs(amount):,.2f}"
+
+
+def span_label(since: str, until: str) -> str:
+    a, b = date.fromisoformat(since), date.fromisoformat(until)
+    return f"{a:%b} {a.day}" if a == b else f"{a:%b} {a.day} – {b:%b} {b.day}"
+
+
+def show_chart(agent, title: str, kind: str, labels: list, values: list, unit: str = "$") -> dict:
+    """Puts a chart in the agent's chat on the dashboard (kept in the chat history). Telegram doesn't show it."""
+    labels, values = thin(labels, values)
+    return events.emit("chart", agent=getattr(agent, "id", str(agent)), title=str(title)[:120], kind=kind,
+                       labels=[str(x)[:24] for x in labels], values=[round(float(v), 2) for v in values], unit=unit)
+
+
 def _tradelog_tools(agent) -> dict:
     def period(i: dict) -> tuple[str, str]:
         today = date.today()
@@ -535,6 +590,18 @@ def _tradelog_tools(agent) -> dict:
                          + (f" note: {' '.join(str(t['note']).split())[:200]}" if t.get("note") else ""))
         return "\n".join(lines) or f"No trades from {since} to {until}."
 
+    def chart(i: dict) -> str:
+        trades, prefs = _tradelog_data()
+        since, until = period(i)
+        ts = _counted(trades, prefs, since, until)
+        if not ts:
+            return f"No trades from {since} to {until}, so there's no chart to show."
+        labels, values = equity_series(ts, since, until)
+        span, net = span_label(since, until), values[-1]
+        show_chart(agent, f"Equity curve · {span} · net {signed(net)}", "line", labels, values)
+        return (f"Shown on the dashboard: the equity curve for {span} ({len(ts)} trades, net {signed(net)}). Telegram "
+                "doesn't show charts, so still give the numbers in your message.")
+
     when = {"since": {"type": "string", "description": "YYYY-MM-DD (default: `days` ago)"},
             "until": {"type": "string", "description": "YYYY-MM-DD (default: today)"},
             "days": {"type": "integer", "description": "How many days back when no `since` (default 7)"}}
@@ -547,6 +614,9 @@ def _tradelog_tools(agent) -> dict:
         "tradelog_trades": (_tool("tradelog_trades", "The individual trades in a period, with their journal "
                                   "fields, ratings and notes.", {**when, "limit": {"type": "integer"}}),
                             trades_list),
+        "tradelog_chart": (_tool("tradelog_chart", "Show the equity curve (running P&L) for a period as a chart in "
+                                 "your chat on the dashboard: trade by trade for one day, day by day for longer. "
+                                 "Read only; same rules as tradelog_summary.", when), chart),
     }
 
 
