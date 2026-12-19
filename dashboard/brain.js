@@ -42,7 +42,23 @@
   #lessons .teach input[type=text] { flex: 1; min-width: 180px; padding: 6px 8px; border-radius: 8px; border: var(--border);
                       background: var(--item-bg); color: var(--item-text); font: 13px var(--font); }
   #lessons .teach label { color: var(--muted); font-size: 12px; display: flex; gap: 4px; align-items: center; }
-  #lessons .note { color: var(--muted); font-size: 11px; margin-top: 10px; }`;
+  #lessons .note { color: var(--muted); font-size: 11px; margin-top: 10px; }
+  #lessons .trend { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; align-items: end; height: 64px;
+                    margin: 8px 0 2px; }
+  #lessons .trend .col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%;
+                         font-size: 10px; color: var(--muted); gap: 2px; }
+  #lessons .trend .bar { width: 70%; border-radius: 4px 4px 0 0; background: var(--good, #30a46c); min-height: 2px; }
+  #lessons .trend .bar.none { background: var(--muted); opacity: .25; }
+  #lessons .trend-k { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; font-size: 10px; color: var(--muted);
+                      text-align: center; }
+  #lessons .verdict { margin-top: 6px; padding: 7px 9px; border-radius: 9px; background: var(--item-bg); color: var(--item-text);
+                      font-size: 12px; line-height: 1.5; }
+  #lessons .verdict b.up { color: var(--good, #30a46c); } #lessons .verdict b.down { color: var(--bad, #e5484d); }
+  #lessons .test { font-size: 11px; margin-top: 3px; }
+  #lessons .test.ok { color: var(--good, #30a46c); } #lessons .test.no { color: var(--bad, #e5484d); }
+  #lessons .log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  #lessons .log li { background: transparent; border: none; padding: 2px 0; display: block; color: var(--text); font-size: 12px; }
+  #lessons .log .when { color: var(--muted); font-size: 11px; margin-right: 6px; }`;
   document.head.appendChild(css);
 
   let votes = {};
@@ -104,7 +120,7 @@
   box.innerHTML = `<div class="sheet"></div>`;
   document.body.appendChild(box);
   const sheet = box.querySelector(".sheet");
-  let showing = null, editing = null;
+  let showing = null, editing = null, testing = [], poll = null;
   const thread = () => window.jarvisChatTarget?.() || "jarvis";
   const rate = w => {
     const up = w?.up || 0, down = w?.down || 0;
@@ -114,13 +130,48 @@
   const FROM = { you: "from you", feedback: "from your 👎", reflection: "from a correction" };
   function row(l, shared) {
     const meta = `${esc(l.kind || "")} · ${esc(FROM[l.source] || l.source || "")} · ${esc(when(l.created))}` +
-                 `${(l.strength || 1) > 1 ? ` · ×${l.strength}` : ""}`;
+                 `${(l.strength || 1) > 1 ? ` · ×${l.strength}` : ""}` +
+                 ` · used in ${l.uses || 0} job${l.uses === 1 ? "" : "s"}` +
+                 `${l.ups || l.downs ? ` · answers 👍 ${l.ups || 0} 👎 ${l.downs || 0}` : ""}` +
+                 `${l.repeats ? ` · <b style="color:var(--bad,#e5484d)">repeated ${l.repeats}×</b>` : ""}`;
+    const t = l.test, busy = testing.includes(l.id);
+    const test = busy ? `<div class="test">🧪 Testing… (about half a minute)</div>`
+      : t ? `<div class="test ${t.passed ? "ok" : "no"}" title="${esc(t.scenario || "")}">🧪 ${t.passed ? "Followed it" : "Didn't follow it"} in a test on ${esc(when(t.date))}` +
+            `${t.passed && !t.without ? " (and wouldn't have without it)" : ""}${t.why ? ": " + esc(t.why) : ""}</div>` : "";
     if (editing === l.id) {
       return `<li data-id="${esc(l.id)}" data-shared="${shared ? 1 : ""}"><div class="t"><input value="${esc(l.text)}" data-edit>` +
              `<div class="m">${meta}</div></div><div class="b"><button data-save>Save</button><button data-cancel>✕</button></div></li>`;
     }
-    return `<li data-id="${esc(l.id)}" data-shared="${shared ? 1 : ""}"><div class="t">${esc(l.text)}<div class="m">${meta}</div></div>` +
-           `<div class="b"><button data-edit-start title="Edit">✏️</button><button data-del title="Forget it">🗑</button></div></li>`;
+    return `<li data-id="${esc(l.id)}" data-shared="${shared ? 1 : ""}"><div class="t">${esc(l.text)}<div class="m">${meta}</div>${test}</div>` +
+           `<div class="b"><button data-test title="Test it: does the agent follow this?">🧪</button><button data-edit-start title="Edit">✏️</button>` +
+           `<button data-del title="Forget it">🗑</button></div></li>`;
+  }
+  // Is it learning? Week by week: the share of 👍 (bars), and the corrections and repeated mistakes under them.
+  function learning(rows) {
+    if (!rows.length) return "";
+    const pct = r => r.up + r.down ? r.up / (r.up + r.down) : null;
+    const bars = rows.map(r => {
+      const p = pct(r);
+      return `<div class="col" title="${esc(r.week)}: 👍 ${r.up} 👎 ${r.down} · ${r.corrections} corrections · ${r.repeats} repeated">` +
+             `${p === null ? "" : Math.round(p * 100) + "%"}<div class="bar ${p === null ? "none" : ""}" style="height:${p === null ? 4 : Math.max(4, Math.round(p * 46))}px"></div></div>`;
+    }).join("");
+    const keys = rows.map((r, i) => `<div>${i === rows.length - 1 ? "now" : `${rows.length - 1 - i}w`}<br>✏️${r.corrections}${r.repeats ? ` 🔁${r.repeats}` : ""}</div>`).join("");
+    const [last, now] = rows.slice(-2), p0 = pct(last), p1 = pct(now);
+    const better = (a, b, lowerIsBetter) => a === b ? "" : ((b < a) === lowerIsBetter ? "up" : "down");
+    const ratePart = p1 === null ? "no ratings yet this week"
+      : `<b class="${p0 === null ? "" : better(p0, p1, false)}">${Math.round(p1 * 100)}% 👍</b> this week${p0 === null ? "" : ` (${Math.round(p0 * 100)}% last week)`}`;
+    return `<h4>Is it learning?</h4><div class="trend">${bars}</div><div class="trend-k">${keys}</div>` +
+      `<div class="verdict">${ratePart} · <b class="${better(last.corrections, now.corrections, true)}">${now.corrections}</b> corrections ` +
+      `(last week ${last.corrections}) · <b class="${now.repeats ? "down" : ""}">${now.repeats}</b> repeated mistakes. ` +
+      `Getting better looks like more 👍, fewer corrections and no repeats.</div>`;
+  }
+  const EVENT = { learned: "🧠 Learned", stronger: "💪 Confirmed", repeat: "🔁 Repeated mistake", correction: "✏️ You corrected it",
+                  forgot: "🗑 Forgot", edited: "✏️ Edited", tidied: "🧹 Tidied", tested: "🧪 Tested" };
+  function recentHtml(log) {
+    if (!log.length) return "";
+    const ago = t => new Date(t * 1000).toLocaleDateString([], { month: "short", day: "numeric" });
+    return `<h4>Recent learning</h4><ul class="log">${log.slice(0, 12).map(e =>
+      `<li><span class="when">${esc(ago(e.t))}</span>${esc(EVENT[e.event] || e.event)}${e.agent === "Everyone" ? " (everyone)" : ""}: ${esc(e.text)}</li>`).join("")}</ul>`;
   }
   async function show(id = showing) {
     showing = id;
@@ -128,14 +179,19 @@
     try { data = await fetch(`/lessons?agent=${encodeURIComponent(id)}&token=${encodeURIComponent(TOKEN)}`).then(r => r.json()); }
     catch (e) { sheet.innerHTML = `<div class="err">Couldn't load what it learned (${esc(e.message)}).</div>`; return; }
     const name = nameOf(id), own = data.lessons || [], shared = data.shared || [];
+    testing = data.testing || [];
+    clearTimeout(poll);
+    if (testing.length && showing === id) poll = setTimeout(() => showing === id && !editing && show(), 4000);
     sheet.innerHTML =
       `<h3>🧠 What ${esc(name)} has learned <button class="x" data-close title="Close">×</button></h3>` +
       `<div class="stats">This week ${rate(data.stats?.this_week)} · last week ${rate(data.stats?.last_week)}</div>` +
+      learning(data.trend || []) +
       `<h4>${esc(name)}'s lessons</h4>` +
       (own.length ? `<ul>${own.map(l => row(l, false)).join("")}</ul>`
                   : `<div class="none">Nothing yet. Correct ${esc(name)}, tap 👎 on an answer, or teach it below.</div>`) +
       `<h4>For every agent</h4>` +
       (shared.length ? `<ul>${shared.map(l => row(l, true)).join("")}</ul>` : `<div class="none">Nothing shared yet.</div>`) +
+      recentHtml(data.log || []) +
       `<form class="teach"><input type="text" maxlength="240" placeholder="Teach ${esc(name)} something (how you like it done)…">` +
       `<label><input type="checkbox" data-everyone> every agent</label><button>Teach</button></form>` +
       `<div class="note">Lessons go into every job. Your rules always win: lessons can't let an agent book, pay, apply, ` +
@@ -147,13 +203,14 @@
     editing = null; show();
   }
   box.addEventListener("click", ev => {
-    if (ev.target === box || ev.target.closest("[data-close]")) { box.classList.remove("open"); showing = null; return; }
+    if (ev.target === box || ev.target.closest("[data-close]")) { box.classList.remove("open"); showing = null; clearTimeout(poll); return; }
     const li = ev.target.closest("li[data-id]");
     const shared = !!li?.dataset.shared;
     if (ev.target.closest("[data-edit-start]")) { editing = li.dataset.id; show(); setTimeout(() => sheet.querySelector("[data-edit]")?.focus(), 50); }
     else if (ev.target.closest("[data-cancel]")) { editing = null; show(); }
     else if (ev.target.closest("[data-save]")) change({ action: "edit", id: li.dataset.id, text: li.querySelector("[data-edit]").value, shared });
     else if (ev.target.closest("[data-del]") && confirm("Forget this lesson?")) change({ action: "delete", id: li.dataset.id, shared });
+    else if (ev.target.closest("[data-test]")) change({ action: "test", id: li.dataset.id, shared });
   });
   box.addEventListener("submit", ev => {
     ev.preventDefault();

@@ -504,6 +504,7 @@ def _standing_turn(agent: "Agent", message: str, lane: bool = False) -> str:
     # What it has learned from the user goes in its instructions; only a job the user started can teach it more.
     learned, used = lessons.prompt_section(agent.name)
     job = {"origin": "user" if message.startswith("Message from the user") else "other", "learned": 0, "used": used,
+           "correction": lessons.is_correction(lessons.user_text(message)),  # a lesson it already had = a repeat
            "previous": next((t["content"] for t in reversed(agent.history) if t["role"] == "assistant"), "")}
     lessons.maybe_consolidate(agent.name)  # a long list is tidied in the background, at most once a day
     prompt = STANDING_PROMPT.format(name=agent.name, role=agent.role, task=spec.get("instructions", agent.task),

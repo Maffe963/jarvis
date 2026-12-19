@@ -174,6 +174,12 @@ forget how you like things done.
   answers were rated this week and last, with edit, delete and "teach it something". On Telegram, `/lessons` (or
   `/lessons Turk`). Or ask Jarvis: "what has Turk learned?", "tell all my agents I read on my phone", "make Turk
   forget that".
+- **Check that it's really learning.** The 🧠 panel's "Is it learning?" chart shows, week by week, the share of 👍,
+  how often you had to correct the agent, and repeated mistakes (a correction it already had a lesson for). Each lesson
+  shows how many jobs it was in and the 👍/👎 those answers got. Tap 🧪 on a lesson to test it: a quick check makes up a
+  request where the lesson matters, has the agent answer with and without its lessons, and grades both. "Recent
+  learning" logs every lesson learned, confirmed, repeated, edited or forgotten, and `/lessons` gives the summary on
+  Telegram. Getting better looks like more 👍, fewer corrections and no repeats.
 - **Some lessons are for everyone** (how you like messages, your home airport): every agent gets those.
 - **Only your words teach them.** Lessons come from your messages and taps, never from emails, web pages or files, and a
   scheduled job can't add any. Your rules always win: a lesson can't let an agent book, pay or move points, apply for a

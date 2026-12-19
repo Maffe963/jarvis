@@ -816,7 +816,7 @@ def agents_that_learn() -> None:
     finally:
         lessons._ask_quick = real_ask
 
-    lid = next(l["id"] for l in lessons.lessons("Turk") if "nonstop" in l["text"])
+    lid = next(l["id"] for l in lessons.lessons("Turk") if l["text"] == "Only show nonstop flights")
     before = next(l["strength"] for l in lessons.lessons("Turk") if l["id"] == lid)
     lessons.note_reply("Turk", 4242, "flights?", "Here you go", [lid])
     first = lessons.feedback(4242, "up")
@@ -842,6 +842,35 @@ def agents_that_learn() -> None:
     check("lessons can be added, edited and deleted from the dashboard",
           added["ok"] and edited["ok"] and "noon" in edited_text and deleted["ok"]
           and not any(l["id"] == lid2 for l in lessons.lessons("Turk")))
+
+    # checking that it learns: uses, repeats, corrections, the log, and a test of one lesson
+    nonstop = next(l for l in lessons.lessons("Turk") if l["text"] == "Only show nonstop flights")
+    uses = nonstop.get("uses", 0)
+    lessons.prompt_section("Turk")
+    lessons.prompt_section("Turk", count=False)
+    check("each lesson counts the jobs it was in (a test doesn't count)",
+          next(l for l in lessons.lessons("Turk") if l["id"] == nonstop["id"])["uses"] == uses + 1)
+    repeated = lessons.add("Turk", "Only show nonstop flights", "correction", "reflection", correction=True)
+    check("correcting something it already learned counts as a repeated mistake",
+          "repeated mistake" in repeated[1] and next(l for l in lessons.lessons("Turk") if l["id"] == nonstop["id"])["repeats"] == 1
+          and lessons.trend("Turk")[-1]["repeats"] == 1)
+    check("every correction is counted per week (fewer over time means it's learning)",
+          lessons.trend("Turk")[-1]["corrections"] >= 2 and len(lessons.trend("Turk")) == 8)
+    check("answers' 👍/👎 are kept on the lessons they used",
+          next(l for l in lessons.lessons("Turk") if l["id"] == lid).get("downs") == 1)
+    check("the learning log shows what happened", {"learned", "repeat", "correction"} <= {e["event"] for e in lessons.recent("Turk", 50)}
+          and "repeated mistakes 1" in lessons.verdict("Turk"))
+    replies = iter(["Find me flights to Rome in May", "Nonstop: ITA 6:10p, $820", "1 stop via Lisbon, $610",
+                    '{"a": true, "b": false, "why": "A only lists nonstop flights"}'])
+    lessons._ask_quick = lambda system, task, label: next(replies)
+    try:
+        tested = lessons.test_lesson("Turk", nonstop["id"])
+    finally:
+        lessons._ask_quick = real_ask
+    kept = next(l for l in lessons.lessons("Turk") if l["id"] == nonstop["id"]).get("test", {})
+    check("a lesson can be tested: answered with and without it, graded, and the result kept",
+          tested["ok"] and kept.get("passed") is True and kept.get("without") is False and "Rome" in kept.get("scenario", ""))
+    check("/lessons says whether it's getting better", "📈" in lessons.list_text("Turk") and "used in" in lessons.list_text("Turk"))
 
     # wired into a standing agent's job: lessons in its instructions, learn only in the user's jobs
     seen = {}

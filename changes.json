@@ -4,7 +4,7 @@
     {
       "date": "2026-12-19",
       "title": "Agents that learn from you",
-      "detail": "Your agents and Jarvis now keep short lessons from you and get them in every job. Correct an agent or say how you like things done and it remembers (if it doesn't save it itself, a quick, cheap check does). Tap \ud83d\udc4d or \ud83d\udc4e under an answer, on Telegram or the dashboard: \ud83d\udc4e asks what to change and the agent learns from your reply. The \ud83e\udde0 button in an agent's chat (or /lessons) shows what it has learned and how its answers were rated this week, with edit and delete. Only your own words teach them, and a lesson can never loosen your rules (booking, paying, applying, allergies, trading signals, sending without your OK)."
+      "detail": "Your agents and Jarvis now keep short lessons from you and get them in every job. Correct an agent or say how you like things done and it remembers (if it doesn't save it itself, a quick, cheap check does). Tap \ud83d\udc4d or \ud83d\udc4e under an answer, on Telegram or the dashboard: \ud83d\udc4e asks what to change and the agent learns from your reply. The \ud83e\udde0 button in an agent's chat (or /lessons) shows what it has learned, with edit and delete, and whether it's actually learning: a week-by-week chart of \ud83d\udc4d, corrections and repeated mistakes, how many jobs each lesson was used in, a log of everything learned, and a \ud83e\uddea test that checks the agent really follows a lesson (with and without it). Only your own words teach them, and a lesson can never loosen your rules (booking, paying, applying, allergies, trading signals, sending without your OK)."
     },
     {
       "date": "2026-12-19",
