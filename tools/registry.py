@@ -3,7 +3,7 @@ import json
 import threading
 
 from tools import (attention, background, browser, desktop, documents, facts, finder, gcal, health, lists, messaging, monitors,
-                   phone, projects, reminders, spotify, ui, updater, voice_settings, watch, watchers, weather)
+                   notion, phone, projects, reminders, spotify, ui, updater, voice_settings, watch, watchers, weather)
 from tools.files import (grant_folder_access, list_files, list_folder_access, read_file,
                          revoke_folder_access, write_file)
 from memory import search as memory_search
@@ -101,7 +101,7 @@ TOOLS = [
             "required": ["id_or_text"]
         }
     }
-] + attention.TOOLS + documents.TOOLS + memory_search.TOOLS + finder.TOOLS + messaging.TOOLS + weather.TOOLS + lists.TOOLS + desktop.TOOLS + projects.TOOLS + voice_settings.TOOLS + monitors.TOOLS + ui.TOOLS + facts.TOOLS + phone.TOOLS + spotify.TOOLS + gcal.TOOLS + updater.TOOLS + watchers.TOOLS + background.TOOLS + browser.TOOLS + watch.TOOLS + search.TOOLS + health.TOOLS + team_client.TOOLS + SYSTEM_TOOLS
+] + attention.TOOLS + documents.TOOLS + memory_search.TOOLS + finder.TOOLS + messaging.TOOLS + weather.TOOLS + lists.TOOLS + desktop.TOOLS + projects.TOOLS + voice_settings.TOOLS + monitors.TOOLS + ui.TOOLS + facts.TOOLS + phone.TOOLS + spotify.TOOLS + gcal.TOOLS + updater.TOOLS + watchers.TOOLS + background.TOOLS + browser.TOOLS + watch.TOOLS + search.TOOLS + health.TOOLS + notion.TOOLS + team_client.TOOLS + SYSTEM_TOOLS
 
 TOOL_MAP = {
     "web_search": web_search,
@@ -136,6 +136,7 @@ TOOL_MAP = {
     **watch.TOOL_MAP,
     **health.TOOL_MAP,
     **search.TOOL_MAP,
+    **notion.TOOL_MAP,
     **team_client.TOOL_MAP,
     **messaging.TOOL_MAP,
     **SYSTEM_TOOL_MAP,
@@ -212,6 +213,10 @@ def ack_phrase(name: str, inputs: dict) -> str:
         "watch_file": lambda: "I'll keep an eye on it",
         "watch_cpu": lambda: "I'll keep an eye on it",
         "check_for_updates": lambda: "checking for updates",
+        "notion_search": lambda: "checking your Notion",
+        "notion_read": lambda: "reading that in Notion",
+        "sync_trading_journal": lambda: ("copying your journal into TradeLog" if notion._truthy(inputs.get("apply"))
+                                         else "checking your trading journal against TradeLog"),
         "calendar_add_event": lambda: "adding that to your calendar",
         "calendar_update_event": lambda: "updating your calendar",
         "calendar_delete_event": lambda: "removing that from your calendar",
@@ -251,7 +256,7 @@ def run_tool(name: str, inputs: dict, confirm=None, acknowledge=None, cancelled:
                 or ui.confirmation(name, inputs) or phone.confirmation(name, inputs)
                 or gcal.confirmation(name, inputs) or updater.confirmation(name, inputs)
                 or browser.confirmation(name, inputs) or team_client.confirmation(name, inputs)
-                or needs_confirmation(name, inputs))
+                or notion.confirmation(name, inputs) or needs_confirmation(name, inputs))
     if question:
         # The exact tool call, so an agent's parked approval only ever covers this action (team/approvals.py)
         from team import approvals
