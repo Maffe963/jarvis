@@ -248,6 +248,7 @@ def _search(query: str) -> list[dict]:
 # Settings the Setup tab may change in .env: never anything else (and never shown back once set).
 SETUP_KEYS = {
     "JARVIS_USER_NAME": ("Your name", "Shown on the dashboard instead of You / OPERATOR", False),
+    "JARVIS_LOCATION": ("Your city", "For the weather on the Today screen, e.g. New York, NY", False),
     "TELEGRAM_BOT_TOKEN": ("Telegram bot token", "From @BotFather", True),
     "TELEGRAM_ALLOWED_USER_ID": ("Your Telegram user ID", "Only this account can control Jarvis", False),
     "DUFFEL_ACCESS_TOKEN": ("Duffel token", "Live flight prices for Turk (search only)", True),
@@ -333,7 +334,7 @@ _names_at = 0.0
 def _for_chat(e: dict) -> bool:
     """Events the Chat tab shows (conversations, results, approvals), not agents' step-by-step work."""
     kind = e.get("type")
-    if kind in ("jarvis", "result", "approval", "approval_done", "agent"):
+    if kind in ("jarvis", "result", "approval", "approval_done", "agent", "chart"):
         return True
     if kind == "message":
         return str(e.get("sender", "")) in USER_IDS or str(e.get("to", "")) in USER_IDS

@@ -20,16 +20,18 @@ def _get(url: str, params: dict) -> dict:
         return json.loads(resp.read())
 
 
-def get_weather(location: str = "", days: int = 1) -> str:
+def forecast(location: str = "", days: int = 1) -> dict:
+    """{"place", "unit", "current": {...}, "daily": {...}} from Open-Meteo, or {"error": why} for a place it can't find
+    or no location at all. Network problems raise."""
     location = location.strip() or os.environ.get("JARVIS_LOCATION", "").strip()
     if not location:
-        return "No location given and JARVIS_LOCATION isn't set. Ask the user which city."
+        return {"error": "No location given and JARVIS_LOCATION isn't set. Ask the user which city."}
     # The geocoder wants just the place name: "Boston, MA" -> "Boston", then prefer matches on the rest.
     name, _, hint = location.partition(",")
     places = _get("https://geocoding-api.open-meteo.com/v1/search",
                   {"name": name.strip(), "count": 10, "language": "en"}).get("results") or []
     if not places:
-        return f"Couldn't find a place called '{location}'."
+        return {"error": f"Couldn't find a place called '{location}'."}
     hint = hint.strip().lower()
     place = next((p for p in places if hint and hint in " ".join(
         str(p.get(k, "")) for k in ("admin1", "country", "country_code")).lower()), places[0])
@@ -43,8 +45,15 @@ def get_weather(location: str = "", days: int = 1) -> str:
         "wind_speed_unit": "mph", "timezone": "auto", "forecast_days": days,
     })
     unit = "F" if os.environ.get("JARVIS_TEMP_UNIT", "fahrenheit") == "fahrenheit" else "C"
-    now, daily = data["current"], data["daily"]
     where = ", ".join(str(p) for p in (place["name"], place.get("admin1")) if p)
+    return {"place": where, "unit": unit, "current": data["current"], "daily": data["daily"]}
+
+
+def get_weather(location: str = "", days: int = 1) -> str:
+    found = forecast(location, days)
+    if "error" in found:
+        return found["error"]
+    unit, now, daily, where = found["unit"], found["current"], found["daily"], found["place"]
     lines = [f"{where} now: {CODES.get(now['weather_code'], 'unknown')}, {now['temperature_2m']:.0f}{unit} "
              f"(feels {now['apparent_temperature']:.0f}{unit}), wind {now['wind_speed_10m']:.0f} mph."]
     for i, day in enumerate(daily["time"]):

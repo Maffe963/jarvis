@@ -732,6 +732,78 @@ def tradelog_import() -> None:
           and nt.align_tags(f2, t2, notion_tags)[:2] == (f2, t2) and tag_fields[0]["options"][0] == "Full target")
 
 
+def today_and_charts() -> None:
+    import types
+
+    from dashboard import insights, server
+    from team import events, spending, standing
+
+    seen = []
+    real_emit, events.emit = events.emit, lambda event_type, **kw: seen.append((event_type, kw)) or {"type": event_type, **kw}
+    real_data, real_load = standing._tradelog_data, spending._load
+    frank = types.SimpleNamespace(id="f1", name="Frank")
+    today = datetime.now().date().isoformat()
+    trades = [{"id": 1, "dateISO": today, "entryTime": f"{today}T09:41:00", "pnl": 100},
+              {"id": 2, "dateISO": today, "entryTime": f"{today}T10:05:00", "pnl": -40},
+              {"id": 3, "dateISO": today, "entryTime": f"{today}T10:30:00", "pnl": 25},
+              {"id": 4, "dateISO": today, "entryTime": f"{today}T11:00:00", "pnl": 999, "ignored": True}]
+    try:
+        labels, values = standing.equity_series(standing._counted(trades, {}, today, today), today, today)
+        check("an equity curve runs trade by trade from 0, leaving ignored trades out",
+              labels == ["start", "9:41", "10:05", "10:30"] and values == [0.0, 100.0, 60.0, 85.0])
+        week = [{"dateISO": "2026-12-15", "pnl": 50}, {"dateISO": "2026-12-15", "pnl": -20}, {"dateISO": "2026-12-17", "pnl": 10}]
+        check("a longer equity curve runs day by day",
+              standing.equity_series(week, "2026-12-15", "2026-12-19") == (["start", "Dec 15", "Dec 17"], [0.0, 30.0, 40.0]))
+        thin_l, thin_v = standing.thin(list(range(300)), list(range(300)))
+        check("a long chart is thinned, keeping its last point", len(thin_v) <= standing.MAX_CHART_POINTS + 1 and thin_v[-1] == 299)
+        standing._tradelog_data = lambda: (trades, {})
+        chart = standing._tradelog_tools(frank)["tradelog_chart"][1]({"days": 1})
+        shown = [kw for kind, kw in seen if kind == "chart"]
+        check("Frank's chart tool shows the curve on the dashboard (and says Telegram doesn't)",
+              shown and shown[-1]["agent"] == "f1" and shown[-1]["values"][-1] == 85.0 and shown[-1]["kind"] == "line"
+              and "+$85.00" in shown[-1]["title"] and "Telegram" in chart)
+        spending._load = lambda: {"transactions": [
+            {"date": today, "amount": 62.1, "category": "Groceries", "merchant": "A"},
+            {"date": today, "amount": 15.5, "category": "Dining", "merchant": "B"},
+            {"date": today, "amount": -20.0, "category": "Shopping", "merchant": "Refund"},
+            {"date": today, "amount": -1500.0, "category": "Income", "merchant": "Pay"},
+            {"date": today, "amount": 400.0, "category": "Transfers", "merchant": "Card payment"}], "budgets": {}, "rules": {}}
+        label, cats, amounts, total = spending.category_series(spending._load(), "this month")
+        check("spending by category leaves out income, transfers and refund-only categories",
+              cats == ["Groceries", "Dining"] and amounts == [62.1, 15.5] and total == 77.6)
+        tool = spending.spending_tools(types.SimpleNamespace(id="l1", name="Linus"), lambda n, d, p=None, r=None: {"name": n},
+                                       {"type": "string"})["spending_chart"][1]
+        tool({"period": "this month"})
+        check("Linus's chart tool shows spending as bars", seen[-1][0] == "chart" and seen[-1][1]["kind"] == "bar"
+              and seen[-1][1]["labels"] == ["Groceries", "Dining"] and seen[-1][1]["agent"] == "l1")
+        check("charts are kept in the chat history", server._for_chat({"type": "chart", "agent": "f1", "values": [1]}))
+
+        # the Today screen: a broken source and a slow one don't hold it up or break the rest
+        real = {k: getattr(insights, k) for k in ("today_weather", "today_calendar", "today_trading", "today_meals", "TODAY_WAIT_S")}
+        for key in list(insights._cache):
+            if key.startswith("today:"):
+                insights._cache.pop(key)
+        insights.TODAY_WAIT_S = 0.4
+        insights.today_weather = lambda: (_ for _ in ()).throw(OSError("network down"))
+        insights.today_calendar = lambda: time.sleep(5) or {"events": []}
+        insights.today_trading = lambda: {"hint": "TradeLog isn't connected"}
+        insights.today_meals = lambda: {"hint": "No menu yet today."}
+        began = time.monotonic()
+        team = {"agents": [{"id": "a1", "name": "Turk", "status": "working", "doing": "searching flights"},
+                           {"id": "a2", "name": "Rusty", "status": "needs you"}], "approvals": []}
+        d = insights.get("today", team)
+        check("Today answers quickly even with a slow source", time.monotonic() - began < 2.5 and d["calendar"].get("loading"))
+        check("a broken source on Today says why, the rest still shows",
+              "network down" in d["weather"].get("error", "") and d["trading"].get("hint")
+              and d["agents"]["working"][0]["name"] == "Turk" and d["agents"]["needs"][0]["id"] == "a2"
+              and "items" in d["reminders"] and "cpu" in d["health"] and d["date"])
+        check("Today says when the agent team isn't running", insights.today_agents({}).get("hint"))
+    finally:
+        events.emit, standing._tradelog_data, spending._load = real_emit, real_data, real_load
+        for k, v in locals().get("real", {}).items():
+            setattr(insights, k, v)
+
+
 if __name__ == "__main__":
     os.environ.pop("JARVIS_QUIET_HOURS", None)
     for name, run in [("Imports", imports), ("Speaker", speaker), ("Keepalive", keepalive),
@@ -740,7 +812,8 @@ if __name__ == "__main__":
                       ("Spending ledger", spending_ledger), ("Claude Code crash", claude_code_crash),
                       ("Documents, prices, downloads", documents_prices_downloads),
                       ("Travel and safety", travel_and_safety), ("Flight scan", flight_scan),
-                      ("Dashboard screenshots", dashboard_screenshots), ("TradeLog import", tradelog_import)]:
+                      ("Dashboard screenshots", dashboard_screenshots), ("TradeLog import", tradelog_import),
+                      ("Today screen and charts", today_and_charts)]:
         section(name, run)
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n{'All checks passed.' if not failures else f'{len(failures)} failed: ' + '; '.join(failures)}", flush=True)

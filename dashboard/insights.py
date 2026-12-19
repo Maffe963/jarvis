@@ -453,7 +453,193 @@ def board(team: dict) -> dict:
     return {"rows": rows}
 
 
-SECTIONS = {"tasks": tasks, "sessions": sessions, "projects": projects, "board": board}  # these need the team's state
+# ---------- Today: the home screen ----------
+
+TODAY_WAIT_S = 3.5    # the page never waits longer than this for a slow source; it fills in on the next refresh
+_today_jobs: dict[str, threading.Thread] = {}
+SKY = ((0, "☀️"), (1, "🌤️"), (2, "⛅"), (3, "☁️"), (48, "🌫️"), (57, "🌦️"), (67, "🌧️"), (77, "❄️"), (82, "🌧️"),
+       (86, "🌨️"), (99, "⛈️"))
+
+
+def _short_error(e: Exception) -> str:
+    return ((str(e) or type(e).__name__).splitlines() or [""])[0][:160]
+
+
+def _gather(sources: dict, wait: float | None = None) -> dict:
+    """{key: value} for {key: (seconds to keep, make)}: all at once, each through the cache, and none holding the page
+    for more than `wait` seconds. One still running then answers with its last value (or {"loading": True}) and
+    fills the cache in the background for the next refresh; one that fails answers {"error": why}, kept a minute."""
+    out, running, now = {}, {}, time.time()
+    wait = TODAY_WAIT_S if wait is None else wait
+    for key, (seconds, make) in sources.items():
+        with _cache_lock:
+            hit = _cache.get("today:" + key)
+        if hit and now - hit[0] < seconds:
+            out[key] = hit[1]
+            continue
+        job = _today_jobs.get(key)
+        if not job or not job.is_alive():
+            def work(key=key, make=make, seconds=seconds):
+                try:
+                    value, at = make(), time.time()
+                except Exception as e:
+                    value, at = {"error": _short_error(e)}, time.time() - max(0, seconds - 60)
+                with _cache_lock:
+                    _cache["today:" + key] = (at, value)
+            job = threading.Thread(target=work, daemon=True, name=f"today-{key}")
+            _today_jobs[key] = job
+            job.start()
+        running[key] = job
+    deadline = time.time() + wait
+    for key, job in running.items():
+        job.join(max(0.0, deadline - time.time()))
+        with _cache_lock:
+            hit = _cache.get("today:" + key)
+        out[key] = hit[1] if hit else {"loading": True}
+    return out
+
+
+def _clock(dt: datetime) -> str:
+    return f"{dt:%I:%M %p}".lstrip("0")
+
+
+def today_weather() -> dict:
+    from tools import weather
+
+    if not os.environ.get("JARVIS_LOCATION", "").strip():
+        return {"hint": "Add your city in the Setup tab (Your city) to see the weather here."}
+    found = weather.forecast(days=1)
+    if "error" in found:
+        return {"hint": found["error"]}
+    now, day = found["current"], found["daily"]
+    code = int(now.get("weather_code") or 0)
+    return {"place": found["place"], "unit": found["unit"], "now": round(now["temperature_2m"]),
+            "feels": round(now["apparent_temperature"]), "sky": weather.CODES.get(code, ""),
+            "icon": next(icon for top, icon in SKY if code <= top) if code <= 99 else "🌡️",
+            "high": round(day["temperature_2m_max"][0]), "low": round(day["temperature_2m_min"][0]),
+            "rain": day["precipitation_probability_max"][0]}
+
+
+def today_calendar() -> dict:
+    from tools import gcal, oauth
+
+    hint = {"hint": "Google Calendar isn't connected: Setup tab → Connect Google Calendar."}
+    if not all(gcal._creds()):
+        return hint
+    start = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+    try:
+        items = gcal._events(start, start + timedelta(days=1))
+    except oauth.NotConnected:
+        return hint
+    now, rows = datetime.now().astimezone(), []
+    for e in items:
+        when = e.get("start", {})
+        if "date" in when:
+            rows.append({"when": "All day", "title": e.get("summary") or "(no title)", "past": False})
+            continue
+        begin = datetime.fromisoformat(when["dateTime"]).astimezone()
+        end = datetime.fromisoformat(e.get("end", {}).get("dateTime", when["dateTime"])).astimezone()
+        rows.append({"when": _clock(begin), "title": e.get("summary") or "(no title)", "where": (e.get("location") or "")[:60],
+                     "past": end < now, "now": begin <= now < end})
+    return {"events": rows}
+
+
+def today_trading() -> dict:
+    try:
+        trades, prefs = standing._tradelog_data()
+    except RuntimeError as e:
+        if "isn't connected" in str(e):
+            return {"hint": "TradeLog isn't connected: add the TRADELOG_* settings to .env on the PC."}
+        raise
+    day = datetime.now().date().isoformat()
+    ts = standing._counted(trades, prefs, day, day)
+    pnls = [float(t.get("pnl") or 0) for t in ts]
+    wins, losses = sum(p > 0 for p in pnls), sum(p < 0 for p in pnls)
+    return {"trades": len(ts), "net": round(sum(pnls), 2), "wins": wins, "losses": losses,
+            "win_rate": round(100 * wins / (wins + losses)) if wins + losses else None,
+            "best": max(pnls) if pnls else None, "worst": min(pnls) if pnls else None,
+            "curve": standing.equity_series(ts, day, day)[1]}
+
+
+def today_reminders() -> dict:
+    now, day = datetime.now(), datetime.now().date().isoformat()
+    rows = []
+    for r in sorted((r for r in reminders._load() if str(r.get("due", "")).startswith(day)), key=lambda r: r["due"]):
+        try:
+            due = datetime.fromisoformat(r["due"])
+        except ValueError:
+            continue
+        rows.append({"when": _clock(due), "message": str(r.get("message", ""))[:200], "past": due < now})
+    return {"items": rows}
+
+
+def today_meals() -> dict:
+    """The Chef's latest message today (there's no separate meal plan: its morning menu is a message)."""
+    from dashboard import server
+
+    chefs = [name for name, spec in standing.definitions().items() if "kitchen" in (spec.get("toolkits") or [])]
+    if not chefs:
+        return {"hint": "There's no Chef on the team."}
+    midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    latest = None
+    for e in server.chat_history():
+        if e.get("time", 0) >= midnight and e.get("agent_name") in chefs and (
+                e.get("type") == "result" or e.get("type") == "message" and str(e.get("to", "")) in server.USER_IDS):
+            latest = e
+    if latest:
+        return {"agent": latest["agent_name"], "agent_id": str(latest.get("sender") or latest.get("agent") or ""),
+                "text": str(latest.get("text", ""))[:1500], "when": _clock(datetime.fromtimestamp(latest["time"]))}
+    nxt = next((j for j in standing.next_runs() if j["agent"] in chefs and j["when"].startswith(
+        datetime.now().date().isoformat())), None)
+    later = f" {chefs[0]} sends today's menu at {_clock(datetime.fromisoformat(nxt['when']))}." if nxt else ""
+    return {"hint": f"No menu yet today.{later}", "agent": chefs[0]}
+
+
+def today_agents(team: dict) -> dict:
+    from team import approvals
+
+    if not team:
+        return {"hint": "The agent team isn't running right now.", "working": [], "needs": [], "approvals": []}
+    agents = [a for a in team.get("agents", []) if not a.get("parent")]
+    working = [{"id": a["id"], "name": a["name"], "doing": str(a.get("doing", ""))[:100]}
+               for a in agents if a.get("status") in ("working", "starting")]
+    needs = [{"id": a["id"], "name": a["name"]} for a in agents if a.get("status") == "needs you"]
+    asks = [{"who": p.get("who", ""), "question": _first_sentence(p.get("question", ""), 90), "agent": p.get("agent", "")}
+            for p in approvals.pending() + team.get("approvals", [])]
+    return {"working": working, "needs": needs, "approvals": asks}
+
+
+def today_health() -> dict:
+    from tools import health
+
+    problems = [{"what": v.get("what", ""), "fix": v.get("fix", "")} for v in health._state().values()
+                if isinstance(v, dict) and v.get("what")]
+    vm = psutil.virtual_memory()
+    try:
+        disk = psutil.disk_usage(os.path.splitdrive(ROOT)[0] + os.sep if os.name == "nt" else "/").percent
+    except OSError:
+        disk = None
+    return {"problems": problems, "cpu": psutil.cpu_percent(None), "memory": vm.percent, "disk": disk}
+
+
+def today(team: dict) -> dict:
+    """Everything for the Today screen. Every part fails on its own, with a short hint instead of its data."""
+    out = _gather({"weather": (900, today_weather), "calendar": (120, today_calendar), "trading": (60, today_trading),
+                   "meals": (60, today_meals)})
+    for key, make in (("reminders", today_reminders), ("agents", lambda: today_agents(team)), ("health", today_health)):
+        try:
+            out[key] = make()
+        except Exception as e:
+            out[key] = {"error": _short_error(e)}
+    now = datetime.now()
+    out["date"] = f"{now:%A, %B} {now.day}"
+    out["greeting"] = "Good morning" if now.hour < 12 else "Good afternoon" if now.hour < 18 else "Good evening"
+    out["name"] = os.environ.get("JARVIS_USER_NAME", "").strip()[:30]
+    return out
+
+
+SECTIONS = {"tasks": tasks, "sessions": sessions, "projects": projects, "board": board,
+            "today": today}  # these need the team's state
 def setup() -> dict:
     from dashboard import server
 
