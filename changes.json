@@ -2,6 +2,16 @@
   "_about": "What's changed in Jarvis and what's planned, shown in the dashboard's Changes tab and the 9am morning report. Update it with every change: add to 'done' (newest first) and move or add items in 'planned'.",
   "done": [
     {
+      "date": "2026-12-19",
+      "title": "This week vs last week, and cheaper routine jobs",
+      "detail": "The Usage tab compares this week's Claude use with the week before, by agent and by model (Haiku, Sonnet, Opus), and Jarvis can tell you the same (\"how's my usage compared to last week?\"). Usage is now kept day by day for months instead of 8 days. Saul's five daily inbox checks and Danny's Sunday review now start on the cheaper Haiku model; when one needs real writing or judgment (a reply in your voice, a tricky offer), it hands the whole job to Sonnet, so quality holds and you can see how often that happens."
+    },
+    {
+      "date": "2026-12-19",
+      "title": "Every change is tested on Windows first",
+      "detail": "Each pull request now runs Jarvis's selftest on a Windows machine on GitHub before it can be merged, so a change can't quietly break Jarvis on your PC. The result shows as a check on the pull request."
+    },
+    {
       "date": "2026-12-15",
       "title": "Notion trades and tags into TradeLog",
       "detail": "A one-off script (tools/notion_tradelog.py) first makes TradeLog's journal tags the same as your Notion Trading Journal's (same spelling and order, the Notion columns it was missing added, tags already on trades renamed to match), then copies your Notion entries from Nov 30 to Dec 11 onto the matching TradeLog trades: tags, narratives, RR, stop, rules, feelings and notes. It fills only empty fields and lists anything that doesn't match. No-trade days become day notes. Dry run by default, with a backup and --undo. Frank's TradeLog summary no longer breaks on TradeLog's day notes."
@@ -358,12 +368,6 @@
         "addons"
       ],
       "id": "addons-install-2026-10-19"
-    },
-    {
-      "when": "2026-10-22",
-      "title": "Measure the usage savings",
-      "detail": "Compare a week of the Usage tab before and after, together with the Caveman results, and decide on next steps: a cheaper model for some agents, loading Jarvis's tool list only when needed.",
-      "who": "Claude Code + you"
     },
     {
       "when": "2026-10-19",

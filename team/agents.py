@@ -489,11 +489,30 @@ def job_depth(spec: dict, message: str) -> str:
     return spec.get("depth", "standard") if not message.startswith("Message from the user") else "standard"
 
 
-def _standing_turn(agent: "Agent", message: str, lane: bool = False) -> str:
+HAND_OVER_NOTE = ("OK. Stop now: reply with one short line saying you've handed this job over. The whole job is redone "
+                  "on a stronger model, so don't do any of it yourself.")
+
+
+def _hand_over_tool(handed: dict) -> dict:
+    """For a routine job on the quick model: pass the whole job up to the standard model when it turns out to need
+    more (careful writing, real analysis, a judgment call). `handed` gets the reason."""
+    def hand_over(inputs: dict) -> str:
+        handed["reason"] = (inputs.get("reason") or "").strip()[:200] or "needs more care"
+        return HAND_OVER_NOTE
+    return {"hand_over": ({"name": "hand_over", "description": (
+        "You're on the quick model for a routine job. If it needs careful writing (a reply in the user's voice, a "
+        "cover letter), real analysis, or a judgment call you aren't sure of, call this and stop: the whole job is "
+        "redone on a stronger model. Don't call it when there's nothing to do or the job is routine."),
+        "input_schema": {"type": "object", "properties": {"reason": {"type": "string", "description": "why, in a few words"}},
+                         "required": ["reason"]}}, hand_over)}
+
+
+def _standing_turn(agent: "Agent", message: str, lane: bool = False, depth: str | None = None) -> str:
     """One job for a standing agent, in a fresh Claude Code process that's closed afterwards (so an idle standing
     agent uses nothing). Its recent turns are replayed, and its notebook is part of its instructions.
     `lane`: the user's message running beside a busy job (_run_lane): its own session and its own copy of the recent
-    turns; it leaves the agent's status and the job's handled emails to the job."""
+    turns; it leaves the agent's status and the job's handled emails to the job.
+    A routine job on the quick model can hand itself over (hand_over), and is then redone at `depth` standard."""
     import brain
     from tools import background
 
@@ -503,15 +522,20 @@ def _standing_turn(agent: "Agent", message: str, lane: bool = False) -> str:
                                     notebook=standing.notebook_for_prompt(agent.name),
                                     team=team, today=time.strftime("%A, %B %d, %Y")) + STYLE + LINKS
     allowed = set(spec.get("tools", [])) & background.ALLOWED | EVERY_AGENT  # never more than task agents get
-    model, effort = brain.tier(job_depth(spec, message))
-    session = brain.ClaudeCodeSession(prompt, allowed, agent.cancelled, agent.log, agent._tools(),
+    depth = depth or job_depth(spec, message)
+    model, effort = brain.tier(depth)
+    tools, handed = agent._tools(), {}
+    if depth == "quick" and not lane and not spec.get("model"):
+        tools.update(_hand_over_tool(handed))
+    session = brain.ClaudeCodeSession(prompt, allowed, agent.cancelled, agent.log, tools,
                                       label=agent.name, model=spec.get("model") or model,
                                       turn_limit=brain.WORK_TURN_LIMIT_S, effort=effort)
+    entry = {"role": "user", "content": message}
     if lane:
-        history = list(agent.history[-12:]) + [{"role": "user", "content": message}]
+        history = list(agent.history[-12:]) + [entry]
         agent.lane_session = session
     else:
-        agent.history.append({"role": "user", "content": message})
+        agent.history.append(entry)
         del agent.history[:-STANDING_HISTORY]
         agent.set_status("working", _short(message, 120))
         history = agent.history
@@ -529,6 +553,15 @@ def _standing_turn(agent: "Agent", message: str, lane: bool = False) -> str:
     if lane:
         agent.history.extend([{"role": "user", "content": message}, {"role": "assistant", "content": reply}])
         del agent.history[:-STANDING_HISTORY]
+    elif handed and not agent.cancelled.is_set():
+        # Redo the whole job on the standard model: the quick pass's reply was only a hand-over note, and the emails
+        # it was shown aren't handled yet, so the redo sees them again.
+        agent.history[:] = [h for h in agent.history if h is not entry]
+        standing.job_redo(agent)
+        ledger.add("handed_over", agent=agent.name, reason=handed["reason"], job=_short(message, 80))
+        print(f"[team] {agent.name}: the quick model handed this job over ({handed['reason']}); redoing it on the "
+              "standard model")
+        return _standing_turn(agent, message, depth="standard")
     else:
         agent.history.append({"role": "assistant", "content": reply})
         standing.job_done(agent)  # e.g. the emails it was shown now count as handled

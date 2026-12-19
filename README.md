@@ -120,6 +120,9 @@ chat (or its own topic with the topics layout), and doesn't count towards the 5-
 messages, or talk to it through Jarvis ("tell my Trade Analyst I'm taking Friday off").
 A scheduled job can have a free check first (`"only_if"`: `new_emails`, `trades_today`). When it finds nothing to do,
 the job is skipped without waking Claude. An agent can also run on a cheaper model (`"model": "haiku"`).
+Routine jobs marked `"depth": "quick"` run on Haiku; if one turns out to need careful writing or a judgment call, the
+agent hands the whole job over and it's redone on Sonnet (the Usage tab shows how often). The Usage tab also compares
+this week's Claude use with the week before, by agent and model; or ask Jarvis "how's my usage compared to last week?".
 
 - **Ghostwriter** learns how you write from your sent Gmail and checks your inbox 5 times a day. Each reply it
   drafts comes to its topic with Send / No buttons and is only sent if you tap Send. Needs Gmail set up.

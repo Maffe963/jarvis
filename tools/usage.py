@@ -10,11 +10,15 @@ import json
 import os
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOG_FILE = os.path.join(ROOT, "memory", "usage.jsonl")
 LIMITS_FILE = os.path.join(ROOT, "memory", "usage_limits.json")
+# One small line per day, who and model, kept for months: usage.jsonl keeps only KEEP_DAYS, too little to compare
+# one week with the one before.
+DAILY_FILE = os.path.join(ROOT, "memory", "usage_daily.json")
+KEEP_DAILY_DAYS = 120
 TRANSCRIPTS = os.path.join(os.path.expanduser("~"), ".claude", "projects")
 MAX_LOG_BYTES = 3_000_000
 KEEP_DAYS = 8
@@ -72,6 +76,7 @@ def record(who: str, by_message: dict, model: str = "", arm: str = "") -> None:
                 f.write(line + "\n")
             if os.path.getsize(LOG_FILE) > MAX_LOG_BYTES:
                 _trim()
+            _add_to_daily(entry)
     except OSError as e:
         print(f"[usage] couldn't record: {e}")
 
@@ -130,6 +135,189 @@ def _entries() -> list[dict]:
         except json.JSONDecodeError:
             continue  # a line cut short by a crash
     return found
+
+
+# ---------- day by day, and this week against the one before ----------
+
+def family(model: str) -> str:
+    """haiku, sonnet or opus, from a model name (Jarvis's default is Sonnet)."""
+    model = (model or "").lower()
+    return "haiku" if "haiku" in model else "opus" if "opus" in model else "sonnet"
+
+
+def _day(t: float) -> str:
+    return datetime.fromtimestamp(t).strftime("%Y-%m-%d")
+
+
+def _read_daily() -> dict | None:
+    try:
+        with open(DAILY_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return None
+    except (json.JSONDecodeError, OSError):
+        return {}
+
+
+def _bump(daily: dict, entry: dict) -> None:
+    row = daily.setdefault(_day(entry.get("t", 0)), {}).setdefault(
+        f"{entry.get('who') or 'Jarvis'}|{family(entry.get('model', ''))}", {"in": 0, "cached": 0, "out": 0, "turns": 0})
+    for k in ("in", "cached", "out"):
+        row[k] += int(entry.get(k) or 0)
+    row["turns"] += 1
+
+
+def _write_daily(daily: dict) -> None:
+    for old in sorted(daily)[:-KEEP_DAILY_DAYS]:
+        daily.pop(old)
+    tmp = f"{DAILY_FILE}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(daily, f, separators=(",", ":"))
+    os.replace(tmp, DAILY_FILE)
+
+
+def _add_to_daily(entry: dict) -> None:
+    """Called with the shared lock held, after `entry` was appended to usage.jsonl. The first time, the daily file is
+    built from what usage.jsonl still has (which already includes `entry`)."""
+    daily = _read_daily()
+    if daily is None:
+        daily = {}
+        for e in _entries():
+            _bump(daily, e)
+    else:
+        _bump(daily, entry)
+    _write_daily(daily)
+
+
+def daily() -> dict:
+    """{day: {"who|family": {in, cached, out, turns}}}, built from usage.jsonl the first time it's asked for."""
+    data = _read_daily()
+    if data is None:
+        data = {}
+        for e in _entries():
+            _bump(data, e)
+        try:
+            with _shared_lock():
+                if _read_daily() is None:
+                    _write_daily(dict(data))
+        except OSError:
+            pass
+    return data
+
+
+def cost(row: dict, model_family: str) -> float:
+    """The API-price equivalent of some usage, in dollars (Jarvis is on the subscription, so this isn't a bill;
+    it's a fair measure of how fast the plan's limits go)."""
+    from tools import caveman
+
+    fresh, cached, out = caveman.PRICES.get(model_family, caveman.PRICES["sonnet"])
+    return (row.get("in", 0) * fresh + row.get("cached", 0) * cached + row.get("out", 0) * out) / 1_000_000
+
+
+def compare(days: int = 7, split: str = "") -> dict:
+    """The last `days` days against the `days` before them, or the `days` days before `split` (YYYY-MM-DD, e.g. the
+    day a change went in) against `split` and the days after: by who and by model, in tokens and dollars."""
+    days = max(1, min(int(days or 7), 60))
+    if split:
+        recent_start = date.fromisoformat(split)
+    else:
+        recent_start = date.today() - timedelta(days=days - 1)
+    before_start = recent_start - timedelta(days=days)
+    ends = {"before": (before_start, recent_start), "recent": (recent_start, recent_start + timedelta(days=days))}
+    data = daily()
+    first = min(data) if data else ""
+    sides = {k: {"from": a.isoformat(), "to": (b - timedelta(days=1)).isoformat(), "tokens": 0, "cost": 0.0, "turns": 0,
+                 "models": {}} for k, (a, b) in ends.items()}
+    who: dict[str, dict] = {}
+    for day, rows in data.items():
+        try:
+            d = date.fromisoformat(day)
+        except ValueError:
+            continue
+        side = next((k for k, (a, b) in ends.items() if a <= d < b), None)
+        if not side:
+            continue
+        for key, row in rows.items():
+            name, _, fam = key.rpartition("|")
+            tokens_used, dollars = row.get("in", 0) + row.get("out", 0), cost(row, fam)
+            for target in (sides[side], who.setdefault(name, {k: {"tokens": 0, "cost": 0.0, "turns": 0, "models": {}}
+                                                                   for k in ends})[side]):
+                target["tokens"] += tokens_used
+                target["cost"] += dollars
+                target["turns"] += row.get("turns", 0)
+                target["models"][fam] = target["models"].get(fam, 0) + tokens_used
+    jobs = _job_stats(ends)
+    change = lambda a, b: round((b - a) / a * 100) if a else None
+    rows = [{"who": name, "before": v["before"], "recent": v["recent"],
+             "change": change(v["before"]["cost"], v["recent"]["cost"]), "jobs": jobs.get(name, {})}
+            for name, v in sorted(who.items(), key=lambda kv: -(kv[1]["recent"]["cost"] + kv[1]["before"]["cost"]))]
+    return {"days": days, "split": split, "before": sides["before"], "recent": sides["recent"],
+            "change": change(sides["before"]["cost"], sides["recent"]["cost"]), "rows": rows,
+            "complete": bool(first) and first <= before_start.isoformat(), "history_from": first}
+
+
+def _job_stats(ends: dict) -> dict:
+    """Per agent, for the recent side: jobs started by depth, and how many the quick model handed over."""
+    try:
+        from team import ledger
+
+        events = ledger.since(86400 * 70)
+    except Exception:
+        return {}
+    a, b = ends["recent"]
+    stats: dict[str, dict] = {}
+    for e in events:
+        try:
+            d = datetime.fromtimestamp(e.get("t", 0)).date()
+        except (OverflowError, OSError, ValueError):
+            continue
+        if not (a <= d < b) or not e.get("agent"):
+            continue
+        row = stats.setdefault(e["agent"], {"jobs": 0, "quick": 0, "handed_over": 0})
+        if e.get("kind") == "started":
+            row["jobs"] += 1
+            row["quick"] += e.get("depth") == "quick"
+        elif e.get("kind") == "handed_over":
+            row["handed_over"] += 1
+    return stats
+
+
+def comparison_text(days: int = 7, split: str = "") -> str:
+    """compare() in a few lines for a phone or a voice answer."""
+    c = compare(days, split)
+    before, recent = c["before"], c["recent"]
+    if not recent["turns"] and not before["turns"]:
+        return "No usage recorded for those days yet."
+    pct = lambda v: "" if v is None else f" ({'+' if v > 0 else ''}{v}%)"
+    mix = lambda side: ", ".join(f"{fam.title()} {round(n / side['tokens'] * 100)}%"
+                                 for fam, n in sorted(side["models"].items(), key=lambda kv: -kv[1])) if side["tokens"] else "none"
+    head = (f"Claude usage, {recent['from']} to {recent['to']} vs {before['from']} to {before['to']} "
+            "(API-price equivalent; you're on the subscription, so this is how fast the limits go, not a bill):")
+    lines = [head, f"Total: ${recent['cost']:.2f} vs ${before['cost']:.2f}{pct(c['change'])} · "
+                   f"{recent['tokens']:,} vs {before['tokens']:,} tokens · {recent['turns']} vs {before['turns']} turns",
+             f"Models now: {mix(recent)} (before: {mix(before)})"]
+    for row in c["rows"][:8]:
+        jobs = row["jobs"]
+        extra = (f"; {jobs['quick']} of {jobs['jobs']} jobs on the quick model, {jobs['handed_over']} handed over"
+                 if jobs.get("jobs") else "")
+        lines.append(f"• {row['who']}: ${row['recent']['cost']:.2f} vs ${row['before']['cost']:.2f}{pct(row['change'])}{extra}")
+    if not c["complete"]:
+        lines.append(f"(History starts {c['history_from'] or 'today'}, so the earlier side is incomplete.)")
+    return "\n".join(lines)
+
+
+TOOLS = [{
+    "name": "usage_comparison",
+    "description": "Compare Claude usage (Jarvis and the agents) between two periods: the last N days against the N "
+                   "days before, or before and after a date (e.g. when a change went in). By agent and model, in "
+                   "tokens and API-price dollars. Use for 'how's my usage this week?' or 'did the Haiku change help?'.",
+    "input_schema": {"type": "object", "properties": {
+        "days": {"type": "integer", "description": "Days on each side (default 7)"},
+        "split": {"type": "string", "description": "YYYY-MM-DD: compare the days before this date with it and after"},
+    }, "required": []},
+}]
+TOOL_MAP = {"usage_comparison": lambda i: comparison_text(i.get("days") or 7, i.get("split") or "")}
 
 
 def jarvis_entries(since: float) -> list[dict]:
