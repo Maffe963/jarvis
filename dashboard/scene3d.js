@@ -2018,7 +2018,7 @@ export function createScene(container, hooks) {
   const clock = new THREE.Clock();
   let smokeTimer = 0;
   function frame() {
-    const dt = clock.getDelta(), t = clock.elapsedTime, now = performance.now();
+    const dt = Math.min(clock.getDelta(), .25), t = clock.elapsedTime, now = performance.now();   // no jump after a pause
     if (flyTo) {
       const k = Math.min(1, (now - flyTo.start) / 900), e = ease(k);
       camera.position.lerpVectors(flyTo.fromPos, flyTo.pos, e); controls.target.lerpVectors(flyTo.fromTarget, flyTo.target, e);
@@ -2115,8 +2115,39 @@ export function createScene(container, hooks) {
     composer ? composer.render() : renderer.render(scene, camera);
     labels.render(scene, camera);
     declutter(now);
-    requestAnimationFrame(frame);
   }
+
+  // Battery: every screen refresh only while something's happening (you're moving the view or just did, it's flying
+  // somewhere, a message or effect is on its way, something just appeared); 20 times a second while an agent works
+  // (its aura turns); 8 times a second otherwise. Nothing at all while the scene can't be seen: the 2D view, the
+  // phone's chat screen, a panel over it, a background tab.
+  let lastPoke = performance.now(), lastDraw = 0, sleeper = null;
+  function poke() {
+    lastPoke = performance.now();
+    if (sleeper) { clearTimeout(sleeper); sleeper = null; requestAnimationFrame(loop); }
+  }
+  function unseen() {
+    return document.hidden || !container.isConnected || !container.getClientRects().length
+      || container.clientWidth < 2 || container.clientHeight < 2;
+  }
+  function pace(now) {   // ms between drawings
+    if (flyTo || controls.autoRotate || effects.length || now - lastPoke < 4000) return 0;
+    for (const n of Object.values(nodes)) if (n.spawnAt || n.talkAt && now - n.talkAt < 900) return 0;
+    for (const th of Object.values(threads)) if (now - th.last < 6000) return 0;
+    for (const n of Object.values(nodes)) if (n.auraLevel > .02 || n.status === "working" || n.status === "starting") return 50;
+    return 125;
+  }
+  function loop() {
+    const now = performance.now();
+    if (unseen()) { sleeper = setTimeout(() => { sleeper = null; loop(); }, 700); return; }
+    const gap = pace(now);
+    if (now - lastDraw >= gap - 4) { lastDraw = now; frame(); }
+    if (gap === 0) requestAnimationFrame(loop);
+    else sleeper = setTimeout(() => { sleeper = null; requestAnimationFrame(loop); }, Math.max(0, gap - (performance.now() - lastDraw)));
+  }
+  for (const kind of ["pointerdown", "pointermove", "wheel", "touchstart"]) container.addEventListener(kind, poke, { passive: true });
+  window.addEventListener("keydown", poke);
+  document.addEventListener("visibilitychange", poke);
 
   function resize() {
     const w = container.clientWidth || 800, h = container.clientHeight || 600;
@@ -2129,15 +2160,16 @@ export function createScene(container, hooks) {
     HOME.pos.set(...pos).sub(HOME.target).multiplyScalar(far).add(HOME.target);
     if (camera.aspect < 1) HOME.pos.y += (1 - camera.aspect) * 14;   // tall, narrow screens: look down more, so rows spread out
   }
-  new ResizeObserver(resize).observe(container);
+  new ResizeObserver(() => { resize(); poke(); }).observe(container);
 
   build(hooks.theme());
-  requestAnimationFrame(frame);
+  requestAnimationFrame(loop);
+  const woken = fn => (...args) => { poke(); return fn(...args); };   // anything from outside: draw at full speed a moment
 
   return {
-    setTheme(key, agents) { build(key); sync(agents); },
-    sync, message, focus, reset, themes: Object.keys(THEMES),
-    toggleRotate() { controls.autoRotate = !controls.autoRotate; return controls.autoRotate; },
+    setTheme: woken((key, agents) => { build(key); sync(agents); }),
+    sync: woken(sync), message: woken(message), focus: woken(focus), reset: woken(reset), themes: Object.keys(THEMES),
+    toggleRotate() { poke(); controls.autoRotate = !controls.autoRotate; return controls.autoRotate; },
     stopRotate() { controls.autoRotate = false; },
     screenPosition(id) {   // where a node is on screen (page coordinates)
       const n = nodes[id]; if (!n) return null;
