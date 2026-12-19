@@ -389,10 +389,17 @@ def system() -> dict:
     top_cpu = sorted(rows, key=lambda r: -r["cpu"])[:10]
     top_mem = sorted(rows, key=lambda r: -r["memory_mb"])[:10]
     jarvis = sorted([r for r in rows if r["jarvis"]], key=lambda r: (not r["label"], -r["memory_mb"]))
+    try:
+        from tools import backup
+
+        saved = backup.status()
+    except Exception as e:
+        saved = {"on": False, "headline": "Backups", "detail": f"couldn't read their status ({e})"}
     return {"cpu": psutil.cpu_percent(None), "cores": cpus, "memory": {"percent": vm.percent, "used_gb": round(vm.used / 1e9, 1),
             "total_gb": round(vm.total / 1e9, 1)}, "disk": disk, "battery": battery, "uptime": _ago(time.time() - boot).replace(" ago", ""),
             "processes": len(rows), "top_cpu": top_cpu, "top_memory": top_mem, "jarvis": jarvis[:16],
-            "jarvis_memory_mb": sum(r["memory_mb"] for r in jarvis)}
+            "jarvis_memory_mb": sum(r["memory_mb"] for r in jarvis),
+            "backup": {k: saved.get(k) for k in ("on", "headline", "detail", "error")}}
 
 
 # ---------- memory ----------

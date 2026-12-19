@@ -164,10 +164,29 @@ anything to fix; after 3 rounds the open concerns go in the agent's report.
 
 When something Jarvis needs stops working, he tells you once on Telegram (and in the dashboard's feed) with the
 exact fix, and again when it works. Claude being signed out or at its usage limit is noticed the first time it
-happens, by Jarvis or an agent; Telegram, the agent team, Tailscale and the dashboard's phone link, Google Calendar
-and Spotify are checked when Jarvis starts and every hour. Send `/health`, or ask him to "check yourself", for the
+happens, by Jarvis or an agent; Telegram, the agent team, Tailscale and the dashboard's phone link, Google Calendar,
+Spotify and the nightly backup are checked when Jarvis starts and every hour. Send `/health`, or ask him to "check yourself", for the
 full list any time. Without Claude, the offline brain only does simple things (apps, volume, music, timers) and
 says so instead of guessing.
+
+## Backups
+
+Set a **Backup password** in the dashboard's Setup tab (or `JARVIS_BACKUP_PASSWORD` in `.env`) and Jarvis backs up
+what couldn't be got back if the PC's disk died: the agents' notebooks and everything the team keeps (cookbook,
+spending ledger, trips, job tracker), the chat history and archive, saved facts, reminders and lists, sign-in tokens,
+and `.env` with your `contacts.json`, `projects.json` and `code_repos.json`. Every night at 3:30 (`JARVIS_BACKUP_TIME`),
+or a few minutes after Jarvis starts when the last one is more than a day old, it's zipped and encrypted (AES-256, with
+a key made from your password) into `OneDrive\Jarvis backups` (`JARVIS_BACKUP_DIR`; `Documents\Jarvis backups`
+without OneDrive), keeping the newest 14 (`JARVIS_BACKUP_KEEP`). Left out: what Jarvis can download or rebuild
+(speech models, the browser profile, coders' worktrees, the search index, video transcripts, logs and screenshots).
+`/backup` makes one now; the System tab shows the last one, and `/health` warns when none has worked for 3 days.
+
+**Keep the password in a password manager too**: it's the only way to open a backup.
+
+To restore, run `.venv\Scripts\python.exe -X utf8 -m tools.backup restore "<path to a .jbk file>"`. It unpacks the
+backup into `restored\<backup name>` in the Jarvis folder (never over anything), and you copy back what you need
+(e.g. the `memory` folder and `.env`) with Jarvis turned off. `... -m tools.backup list` lists the backups and
+`... -m tools.backup now` makes one.
 
 ## The dashboard as an app
 

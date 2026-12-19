@@ -155,6 +155,7 @@ def public_url() -> str | None:
 
 SHOTS_DIR = os.path.join(os.path.dirname(HERE), "memory", "screenshots")  # screenshots shown in the feed
 KEEP_SHOTS = 40
+_shot_seq = 0
 SHOT_NAME = re.compile(r"^shot-\d{8}-\d{6}-\d+\.jpg$")
 
 
@@ -162,10 +163,15 @@ def share_screenshot(jpeg: bytes, caption: str = "") -> None:
     """Show a screenshot in the dashboard's feed too (kept in memory/screenshots, the newest 40)."""
     try:
         os.makedirs(SHOTS_DIR, exist_ok=True)
-        name = f"shot-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.randbelow(10**6)}.jpg"
+        # The part after the time sorts in the order they were taken (it used to be random, so in a burst the newest
+        # could sort first and be the one cleared out), and the one just taken is never cleared.
+        global _shot_seq
+        _shot_seq = (_shot_seq + 1) % 1000
+        name = f"shot-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 10**9:09d}{_shot_seq:03d}.jpg"
         with open(os.path.join(SHOTS_DIR, name), "wb") as f:
             f.write(jpeg)
-        for old in sorted(n for n in os.listdir(SHOTS_DIR) if SHOT_NAME.match(n))[:-KEEP_SHOTS]:
+        older = sorted(n for n in os.listdir(SHOTS_DIR) if SHOT_NAME.match(n) and n != name)
+        for old in older[:max(0, len(older) - (KEEP_SHOTS - 1))]:
             os.remove(os.path.join(SHOTS_DIR, old))
         events.emit("jarvis", direction="out", text=caption or "📸 Screenshot", image=name)
     except OSError as e:
@@ -257,6 +263,9 @@ SETUP_KEYS = {
     "GOOGLE_CLIENT_ID": ("Google client ID", "Google Calendar; then Connect below", False),
     "GOOGLE_CLIENT_SECRET": ("Google client secret", "Google Calendar", True),
     "JARVIS_DASHBOARD_URL": ("Dashboard address", "auto = this PC's Tailscale address", False),
+    "JARVIS_BACKUP_PASSWORD": ("Backup password", "Turns on encrypted nightly backups (8+ characters). Keep it in a "
+                               "password manager too: a backup can't be opened without it", True),
+    "JARVIS_BACKUP_DIR": ("Backup folder", "Where backups go (blank = OneDrive\\Jarvis backups)", False),
 }
 ENV_FILE = os.path.join(os.path.dirname(HERE), ".env")
 
@@ -303,7 +312,17 @@ def _setup_action(body: dict) -> dict:
             return {"error": "That setting can't be changed here."}
         if any(c in value for c in "\r\n\0") or len(value) > 500:
             return {"error": "That value can't be used."}
+        if value.startswith(("'", '"')) or "${" in value or re.search(r"\s#", value):
+            # .env would read it back differently (as quoted, a variable or a comment), e.g. a different password
+            return {"error": "That value can't be saved to .env as it is: it can't start with a quote or contain ${ "
+                             "or a space followed by #."}
+        if key == "JARVIS_BACKUP_PASSWORD" and value and len(value) < 8:
+            return {"error": "Use at least 8 characters for the backup password."}
         _write_env(key, value)
+        if key == "JARVIS_BACKUP_PASSWORD":
+            return {"ok": True, "result": ("Saved. The first backup runs within a few minutes, then every night. Keep "
+                                           "this password in a password manager too." if value else
+                                           "Cleared: backups are off.")}
         return {"ok": True, "result": f"Saved {SETUP_KEYS[key][0]}. Restart Jarvis to use it."}
     if action == "connect":
         service = body.get("service")
@@ -409,7 +428,8 @@ def snapshot() -> dict:
 
 SLASH_HELP = ("Commands (same as on Telegram):\n/stop - stop what I'm doing\n/screenshot - your screen (add left, "
               "right, main, all, an app or a browser tab)\n/voice on or /voice off - \"hey Jarvis\"\n/status - CPU, "
-              "memory and open apps\n/health - check that everything I need works\n/restart - restart me (/restart "
+              "memory and open apps\n/health - check that everything I need works\n/backup - back up my memory now "
+              "(encrypted)\n/restart - restart me (/restart "
               "team: the agent team, /restart all: both)\n/off - turn me off on the PC\n/help - this list\n\nAnything "
               "else you type, I do as if you'd said it.")
 
@@ -451,6 +471,12 @@ def _slash(text: str) -> str | None:
         return health.check_health()
     if command == "/dashboard":
         return public_url() or url() or "The dashboard isn't running."
+    if command == "/backup":
+        from tools import backup
+
+        if backup.password():
+            events.emit("jarvis", direction="out", text="💾 Backing up...")
+        return backup.run("backup from the dashboard")
     if command == "/restart":
         from tools import updater
 

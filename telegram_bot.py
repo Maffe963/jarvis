@@ -50,6 +50,7 @@ HELP = ("Message me like you'd talk to Jarvis (text or a voice note), e.g. \"ope
         "/stop - stop what I'm doing\n/screenshot - see your screen (add left, right, main, all, or an app like spotify)\n"
         "/voice off - stop listening for 'hey Jarvis' (/voice on to turn it back on)\n"
         "/status - CPU, memory and open apps\n/health - check that everything I need works\n"
+        "/backup - back up my memory now (encrypted)\n"
         "/dashboard - a link to the agent dashboard\n"
         "/restart - restart Jarvis (/restart team: the agent team, /restart all: both)\n"
         "/off - turn Jarvis off on the PC\n/help - this message")
@@ -65,6 +66,7 @@ COMMANDS = [
     ("voice", "Voice activation: /voice on or /voice off"),
     ("status", "CPU, memory and open apps"),
     ("health", "Check that everything Jarvis needs works"),
+    ("backup", "Back up Jarvis's memory now (encrypted)"),
     ("dashboard", "Link to the agent dashboard"),
     ("help", "What Jarvis can do"),
 ]
@@ -472,6 +474,12 @@ class PhoneJarvis:
 
             self.send("🩺 Checking...")
             threading.Thread(target=lambda: self.send(health.check_health()), daemon=True).start()
+        elif command == "/backup":
+            from tools import backup
+
+            if backup.password():
+                self.send("💾 Backing up...")
+            threading.Thread(target=lambda: self.send(backup.run("backup from Telegram")), daemon=True).start()
         elif command == "/dashboard":
             from dashboard import server
 
